@@ -1,0 +1,516 @@
+[
+  {
+    "opcode": 1,
+    "name": "cv",
+    "inputs": "",
+    "outputs": "ce",
+    "modes": [
+      "A-P"
+    ]
+  },
+  {
+    "opcode": 2,
+    "name": "stereo",
+    "inputs": "",
+    "outputs": "aa",
+    "modes": [
+      "codec"
+    ]
+  },
+  {
+    "opcode": 3,
+    "name": "encoder",
+    "inputs": "",
+    "outputs": "ce",
+    "modes": [
+      "I",
+      "II"
+    ]
+  },
+  {
+    "opcode": 4,
+    "name": "transport",
+    "inputs": "",
+    "outputs": "ec",
+    "modes": [
+      "beat",
+      "run"
+    ]
+  },
+  {
+    "opcode": 5,
+    "name": "midi",
+    "inputs": "",
+    "outputs": "m",
+    "modes": [
+      "events"
+    ]
+  },
+  {
+    "opcode": 6,
+    "name": "voice",
+    "inputs": "m",
+    "outputs": "cce",
+    "modes": [
+      "last",
+      "oldest",
+      "lowest"
+    ]
+  },
+  {
+    "opcode": 7,
+    "name": "midiOut",
+    "inputs": "ecc",
+    "outputs": "m",
+    "modes": [
+      "note",
+      "cc",
+      "bend",
+      "pressure",
+      "clock"
+    ]
+  },
+  {
+    "opcode": 8,
+    "name": "send",
+    "inputs": "m",
+    "outputs": "",
+    "modes": [
+      "port"
+    ]
+  },
+  {
+    "opcode": 9,
+    "name": "param",
+    "inputs": "",
+    "outputs": "c",
+    "modes": [
+      "index"
+    ]
+  },
+  {
+    "opcode": 10,
+    "name": "const",
+    "inputs": "",
+    "outputs": "c",
+    "modes": [
+      "value"
+    ]
+  },
+  {
+    "opcode": 11,
+    "name": "math",
+    "inputs": "cc",
+    "outputs": "c",
+    "modes": [
+      "add",
+      "sub",
+      "mul",
+      "div",
+      "min",
+      "max",
+      "pow",
+      "mod",
+      "atan2",
+      "hypot"
+    ]
+  },
+  {
+    "opcode": 12,
+    "name": "curve",
+    "inputs": "c",
+    "outputs": "c",
+    "modes": [
+      "exp",
+      "log",
+      "sin",
+      "cos",
+      "abs",
+      "floor",
+      "round",
+      "slew",
+      "clamp",
+      "fold"
+    ]
+  },
+  {
+    "opcode": 13,
+    "name": "logic",
+    "inputs": "cc",
+    "outputs": "ce",
+    "modes": [
+      "gt",
+      "lt",
+      "eq",
+      "and",
+      "or",
+      "xor",
+      "hysteresis",
+      "cross"
+    ]
+  },
+  {
+    "opcode": 14,
+    "name": "hold",
+    "inputs": "ce",
+    "outputs": "c",
+    "modes": [
+      "sample",
+      "toggle",
+      "integrate",
+      "count",
+      "interval"
+    ]
+  },
+  {
+    "opcode": 15,
+    "name": "select",
+    "inputs": "ccc",
+    "outputs": "c",
+    "modes": [
+      "switch",
+      "mix"
+    ]
+  },
+  {
+    "opcode": 16,
+    "name": "events",
+    "inputs": "ee",
+    "outputs": "e",
+    "modes": [
+      "merge",
+      "choke",
+      "reset"
+    ]
+  },
+  {
+    "opcode": 17,
+    "name": "clock",
+    "inputs": "ecc",
+    "outputs": "ec",
+    "modes": [
+      "divide",
+      "multiply",
+      "euclid",
+      "ratchet",
+      "internal"
+    ]
+  },
+  {
+    "opcode": 18,
+    "name": "sequence",
+    "inputs": "ec",
+    "outputs": "ce",
+    "modes": [
+      "step",
+      "random",
+      "walk",
+      "arpeggio",
+      "bounce"
+    ]
+  },
+  {
+    "opcode": 19,
+    "name": "noise",
+    "inputs": "e",
+    "outputs": "ac",
+    "modes": [
+      "white",
+      "pink",
+      "uniform"
+    ]
+  },
+  {
+    "opcode": 20,
+    "name": "osc",
+    "inputs": "ccca",
+    "outputs": "a",
+    "modes": [
+      "sine",
+      "saw",
+      "pulse",
+      "triangle",
+      "modal"
+    ]
+  },
+  {
+    "opcode": 21,
+    "name": "drum",
+    "inputs": "ecc",
+    "outputs": "a",
+    "modes": [
+      "membrane",
+      "rim",
+      "clap",
+      "metal",
+      "click",
+      "pluck"
+    ]
+  },
+  {
+    "opcode": 22,
+    "name": "env",
+    "inputs": "ecc",
+    "outputs": "c",
+    "modes": [
+      "attackDecay",
+      "gate",
+      "follow",
+      "charge"
+    ]
+  },
+  {
+    "opcode": 23,
+    "name": "signal",
+    "inputs": "c",
+    "outputs": "a",
+    "modes": [
+      "hold",
+      "linear"
+    ]
+  },
+  {
+    "opcode": 24,
+    "name": "gain",
+    "inputs": "ac",
+    "outputs": "a",
+    "modes": [
+      "multiply",
+      "pan"
+    ]
+  },
+  {
+    "opcode": 25,
+    "name": "combine",
+    "inputs": "aa",
+    "outputs": "a",
+    "modes": [
+      "add",
+      "multiply",
+      "subtract"
+    ]
+  },
+  {
+    "opcode": 26,
+    "name": "shape",
+    "inputs": "acc",
+    "outputs": "a",
+    "modes": [
+      "soft",
+      "fold",
+      "clip",
+      "memory",
+      "bitcrush"
+    ]
+  },
+  {
+    "opcode": 27,
+    "name": "filter",
+    "inputs": "acc",
+    "outputs": "a",
+    "modes": [
+      "low",
+      "high",
+      "band",
+      "notch",
+      "allpass",
+      "shelf",
+      "resonator"
+    ]
+  },
+  {
+    "opcode": 28,
+    "name": "delay",
+    "inputs": "ac",
+    "outputs": "a",
+    "modes": [
+      "tap",
+      "linear"
+    ]
+  },
+  {
+    "opcode": 29,
+    "name": "record",
+    "inputs": "aee",
+    "outputs": "b",
+    "modes": [
+      "loop",
+      "freeze"
+    ]
+  },
+  {
+    "opcode": 30,
+    "name": "grain",
+    "inputs": "bcec",
+    "outputs": "ac",
+    "modes": [
+      "forward",
+      "reverse",
+      "window"
+    ]
+  },
+  {
+    "opcode": 31,
+    "name": "asset",
+    "inputs": "",
+    "outputs": "b",
+    "modes": [
+      "slot"
+    ]
+  },
+  {
+    "opcode": 32,
+    "name": "sample",
+    "inputs": "becc",
+    "outputs": "ac",
+    "modes": [
+      "oneShot",
+      "loop",
+      "scrub",
+      "slice"
+    ]
+  },
+  {
+    "opcode": 33,
+    "name": "analyse",
+    "inputs": "aa",
+    "outputs": "cc",
+    "modes": [
+      "rms",
+      "peak",
+      "correlation",
+      "period",
+      "crossings",
+      "scope"
+    ]
+  },
+  {
+    "opcode": 34,
+    "name": "fft",
+    "inputs": "a",
+    "outputs": "cc",
+    "modes": [
+      "band",
+      "flux",
+      "centroid"
+    ]
+  },
+  {
+    "opcode": 35,
+    "name": "dynamics",
+    "inputs": "acc",
+    "outputs": "a",
+    "modes": [
+      "limit",
+      "expand"
+    ]
+  },
+  {
+    "opcode": 36,
+    "name": "out",
+    "inputs": "aa",
+    "outputs": "",
+    "modes": [
+      "stereo"
+    ]
+  },
+  {
+    "opcode": 37,
+    "name": "field",
+    "inputs": "ecc",
+    "outputs": "ce",
+    "modes": [
+      "life",
+      "wave",
+      "voronoi",
+      "scalar",
+      "sand"
+    ]
+  },
+  {
+    "opcode": 38,
+    "name": "particle",
+    "inputs": "ecc",
+    "outputs": "ce",
+    "modes": [
+      "ballistic",
+      "walk",
+      "orbit"
+    ]
+  },
+  {
+    "opcode": 39,
+    "name": "color",
+    "inputs": "ccc",
+    "outputs": "r",
+    "modes": [
+      "rgb",
+      "hsv"
+    ]
+  },
+  {
+    "opcode": 40,
+    "name": "geometry",
+    "inputs": "ccccr",
+    "outputs": "v",
+    "modes": [
+      "line",
+      "rect",
+      "ellipse",
+      "triangle",
+      "point"
+    ]
+  },
+  {
+    "opcode": 41,
+    "name": "raster",
+    "inputs": "ccr",
+    "outputs": "v",
+    "modes": [
+      "pixel",
+      "plot",
+      "grid",
+      "trail",
+      "contour",
+      "blit"
+    ]
+  },
+  {
+    "opcode": 42,
+    "name": "layer",
+    "inputs": "vv",
+    "outputs": "v",
+    "modes": [
+      "over",
+      "add",
+      "mirror"
+    ]
+  },
+  {
+    "opcode": 43,
+    "name": "display",
+    "inputs": "v",
+    "outputs": "",
+    "modes": [
+      "frame"
+    ]
+  },
+  {
+    "opcode": 44,
+    "name": "silence",
+    "inputs": "",
+    "outputs": "a",
+    "modes": [
+      "zero"
+    ]
+  },
+  {
+    "opcode": 45,
+    "name": "idle",
+    "inputs": "",
+    "outputs": "e",
+    "modes": [
+      "none"
+    ]
+  }
+]

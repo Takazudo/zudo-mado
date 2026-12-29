@@ -1,0 +1,71 @@
+name: Verify
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+  CI: 'true'
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - id: plan
+        run: |
+          jobs=$(node tools/check.mjs matrix "$BASE")
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    env:
+      MADO_CI_LANE: ${{ matrix.lane }}
+    steps:
+      - *checkout
+      - *node
+      - name: Check assembled work
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/verify.log") 2>&1
+          npm install -g corepack@0.37.0
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+          if [[ "$MADO_CI_LANE" == assembled ]]; then
+            corepack pnpm exec playwright install --with-deps chromium --only-shell
+          fi
+          if [[ -d packages/core || -d firmware ]]; then
+            bash tools/bootstrap.sh
+            source tools/sdk-env.sh
+          fi
+          node tools/check.mjs present "$BASE"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-${{ matrix.lane }}
+          path: |
+            ${{ runner.temp }}/verify.log
+            test-results/
+          retention-days: 7

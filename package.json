@@ -1,0 +1,32 @@
+{
+  "name": "zudo-mado",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "26.15.0"
+  },
+  "packageManager": "pnpm@11.29.1+sha512.c13adfdbf6ba9addb9714ca4dc9538819d49c16ed3f142ff1d509c259df825378f6884aa6c673b0c67ded5d08e7ca5e052393a4d638f72ef3981472989836c73",
+  "scripts": {
+    "check": "node tools/check.mjs all",
+    "fixture": "node design/serve.mjs",
+    "local": "node tools/local.mjs"
+  },
+  "dependencies": {
+    "better-auth": "1.7.32",
+    "@fontsource-variable/noto-sans": "5.3.1",
+    "@fontsource-variable/noto-sans-jp": "5.3.2",
+    "@fontsource-variable/jost": "5.3.1",
+    "@takazudo/zudo-icons": "0.3.0",
+    "ajv": "8.21.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@cloudflare/workers-types": "5.20261225.1",
+    "@types/node": "26.6.12",
+    "vite": "8.4.5",
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.177.0",
+    "typescript": "6.0.3",
+    "prettier": "3.10.3"
+  }
+}

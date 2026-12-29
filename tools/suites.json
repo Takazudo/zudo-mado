@@ -1,0 +1,121 @@
+{
+  "F": [
+    "tests/contracts",
+    "contracts",
+    "packages/contract",
+    "tools",
+    "design",
+    "README.md",
+    "AGENTS.md",
+    "package.json",
+    ".github/workflows/verify.yml",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    ".node-version",
+    ".gitignore",
+    "tsconfig.json"
+  ],
+  "H": [
+    "hardware"
+  ],
+  "B": [
+    "hardware/mado",
+    "hardware/boards",
+    "hardware/mechanical",
+    "hardware/evidence"
+  ],
+  "K": [
+    "packages/core",
+    "sdk",
+    "tests/parity"
+  ],
+  "A": [
+    "services/identity",
+    "db/identity",
+    "tests/identity"
+  ],
+  "W": [
+    "apps/site",
+    "packages/ui",
+    "tests/site"
+  ],
+  "D": [
+    "manuals"
+  ],
+  "S": [
+    "apps/studio",
+    "tests/studio"
+  ],
+  "U": [
+    "apps/device",
+    "packages/transfer",
+    "tests/transfer"
+  ],
+  "O": [
+    "firmware/controller",
+    "firmware/loader",
+    "tests/controller"
+  ],
+  "E": [
+    "firmware/engine",
+    "tests/engine"
+  ],
+  "G": [
+    "services/gallery",
+    "db/gallery",
+    "apps/gallery",
+    "tests/gallery"
+  ],
+  "P01": [
+    "programs/p01"
+  ],
+  "P02": [
+    "programs/p02"
+  ],
+  "P03": [
+    "programs/p03"
+  ],
+  "P04": [
+    "programs/p04"
+  ],
+  "P05": [
+    "programs/p05"
+  ],
+  "P06": [
+    "programs/p06"
+  ],
+  "P07": [
+    "programs/p07"
+  ],
+  "P08": [
+    "programs/p08"
+  ],
+  "P09": [
+    "programs/p09"
+  ],
+  "P10": [
+    "programs/p10"
+  ],
+  "X": [
+    "tests/pilot",
+    "examples/first-light"
+  ],
+  "I": [
+    "integration",
+    "tests/system",
+    "generated/factory",
+    "tools/integration"
+  ],
+  "J": [
+    "docs-integration",
+    "manuals/inputs",
+    "manuals/doc/src/content/docs/mado",
+    "evidence/final"
+  ],
+  "L": [
+    "deploy",
+    ".github/workflows/deploy-mado.yml",
+    "ops",
+    "tests/deploy"
+  ]
+}
