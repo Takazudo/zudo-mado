@@ -1,0 +1,97 @@
+{
+  "edge": {
+    "millivolts": [
+      -32768,
+      1999,
+      2000,
+      1500,
+      1000,
+      2000,
+      0
+    ],
+    "expected": [
+      [
+        2,
+        1
+      ],
+      [
+        4,
+        2
+      ],
+      [
+        5,
+        1
+      ],
+      [
+        6,
+        2
+      ]
+    ]
+  },
+  "paths": [
+    [
+      "BEGIN DATA DISCONNECT MISMATCH MATCH DATA VERIFY ACTIVATE HEALTH POWER",
+      "active"
+    ],
+    [
+      "BEGIN POWER MATCH CANCEL",
+      "idle"
+    ],
+    [
+      "BEGIN DIGEST RESTORE",
+      "idle"
+    ],
+    [
+      "BEGIN VERIFY POWER RESTORE",
+      "idle"
+    ],
+    [
+      "BEGIN VERIFY ACTIVATE TIMEOUT FAULT FACTORY",
+      "idle"
+    ],
+    [
+      "BEGIN VERIFY ACTIVATE POWER RESTORE",
+      "idle"
+    ],
+    [
+      "BEGIN VERIFY ACTIVATE HEALTH BEGIN CANCEL",
+      "idle"
+    ],
+    [
+      "BEGIN ACTIVATE",
+      "STATE"
+    ]
+  ],
+  "flash": [
+    {
+      "phase": "erase-spare",
+      "bank": "A",
+      "generation": 9
+    },
+    {
+      "phase": "partial-B",
+      "bank": "A",
+      "generation": 9
+    },
+    {
+      "phase": "verified-B",
+      "bank": "A",
+      "generation": 9
+    },
+    {
+      "phase": "trial-B",
+      "bank": "A",
+      "generation": 9
+    },
+    {
+      "phase": "torn-marker",
+      "bank": "A",
+      "generation": 9
+    },
+    {
+      "phase": "healthy-B-committed",
+      "bank": "B",
+      "generation": 10
+    }
+  ]
+}

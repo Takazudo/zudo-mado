@@ -1,0 +1,64 @@
+:root {
+  font-size: 100%;
+}
+.mado {
+  color-scheme: light dark;
+  --paper: light-dark(#f6f5f2, #262524);
+  --ink: light-dark(#43413e, #d1cfca);
+  --panel: light-dark(#f1f0ed, #232221);
+  --line: light-dark(#dedcd8, #3e3c39);
+  --muted: light-dark(#696662, #aaa8a4);
+  --accent: light-dark(#895629, #ae8556);
+  --on-accent: light-dark(#fffaf5, #1c1c1c);
+  --hover: light-dark(#71451e, #d69a66);
+  --focus: light-dark(#7a4c24, #d69a66);
+  --field: light-dark(#7c7b78, #9a9995);
+  --warning: light-dark(#695511, #e1c66b);
+  --warning-bg: light-dark(#f6eecf, #3d351e);
+  --error: light-dark(#993f3d, #efa19b);
+  --error-bg: light-dark(#f8e6e3, #452d2c);
+  --body: "Noto Sans Variable", "Noto Sans JP Variable", sans-serif;
+  --display: Futura, "Jost Variable", "Noto Sans JP Variable", sans-serif;
+  --touch: 0px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.mado:is([data-theme="light"]),
+.mado [data-theme="light"] {
+  color-scheme: light;
+}
+.mado:is([data-theme="dark"]),
+.mado [data-theme="dark"] {
+  color-scheme: dark;
+}
+.mado [data-theme="system"] {
+  color-scheme: light dark;
+}
+.mado body,
+.mado [data-density] {
+  font: 400 0.875rem/1.5 var(--body);
+  overflow-wrap: anywhere;
+}
+.mado,
+.mado [data-density="standard"] {
+  --control: 2.25rem;
+  --row: 2.5rem;
+  --item: 0.375rem;
+  --group: 0.75rem;
+  --inset: 1rem;
+}
+.mado [data-density="compact"] {
+  --control: 1.75rem;
+  --row: 2rem;
+  --item: 0.25rem;
+  --group: 0.5rem;
+  --inset: 0.75rem;
+}
+.mado .notes {
+  font: 400 1.0625rem/1.8 var(--body);
+}
+@media (pointer: coarse) {
+  .mado {
+    --touch: 44px;
+  }
+}

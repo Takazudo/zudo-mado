@@ -257,7 +257,14 @@
               "layer",
               "display",
               "silence",
-              "idle"
+              "idle",
+              "midiValue",
+              "schedule",
+              "previous",
+              "control",
+              "lfo",
+              "position",
+              "state"
             ]
           },
           "mode": {

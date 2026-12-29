@@ -14,3 +14,5 @@ run(
   ".build/layout",
 );
 run(".build/layout");
+run("node_modules/.bin/tsc");
+run(process.execPath, "design/check.mjs");

@@ -512,5 +512,87 @@
     "modes": [
       "none"
     ]
+  },
+  {
+    "opcode": 46,
+    "name": "midiValue",
+    "inputs": "m",
+    "outputs": "cce",
+    "modes": [
+      "cc",
+      "bend",
+      "pressure",
+      "tick",
+      "transport",
+      "polyPressure",
+      "program"
+    ]
+  },
+  {
+    "opcode": 47,
+    "name": "schedule",
+    "inputs": "ecc",
+    "outputs": "e",
+    "modes": [
+      "delay",
+      "length",
+      "probability",
+      "repeat"
+    ]
+  },
+  {
+    "opcode": 48,
+    "name": "previous",
+    "inputs": "c",
+    "outputs": "c",
+    "modes": [
+      "sample"
+    ]
+  },
+  {
+    "opcode": 49,
+    "name": "control",
+    "inputs": "a",
+    "outputs": "c",
+    "modes": [
+      "sample",
+      "rms",
+      "peak"
+    ]
+  },
+  {
+    "opcode": 50,
+    "name": "lfo",
+    "inputs": "ec",
+    "outputs": "c",
+    "modes": [
+      "sine",
+      "triangle",
+      "saw",
+      "pulse"
+    ]
+  },
+  {
+    "opcode": 51,
+    "name": "position",
+    "inputs": "b",
+    "outputs": "c",
+    "modes": [
+      "frames",
+      "rate",
+      "channels"
+    ]
+  },
+  {
+    "opcode": 52,
+    "name": "state",
+    "inputs": "e",
+    "outputs": "c",
+    "modes": [
+      "held",
+      "count",
+      "velocity",
+      "polarity"
+    ]
   }
 ]

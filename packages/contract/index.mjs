@@ -104,13 +104,20 @@ export function validate({ meta, nodes }, version = "1.0.0", available = 255) {
     check(mode < t.modes.length && inputs.length === t.inputs.length, "PORT");
     inputs.forEach(({ node, port }, j) => {
       check(types[node]?.outputs[port] === t.inputs[j], "PORT");
-      check(node < i || (op === "delay" && j === 0), "CYCLE");
+      check(
+        node < i || ((op === "delay" || op === "previous") && j === 0),
+        "CYCLE",
+      );
     });
     const limit = {
       cv: 16,
       param: parameters.length,
       asset: slots.length,
       voice: 16,
+      midiOut: 16,
+      sample: 2,
+      grain: 2,
+      midiValue: 128,
       fft: 8,
     }[op];
     if (limit !== undefined)
@@ -160,7 +167,7 @@ export async function pack(program) {
     const p = 12 + json.length + i * 16;
     bytes[p] = operators.find((t) => t.name === op).opcode;
     bytes[p + 1] = mode;
-    view.setFloat32(p + 2, value || 0, true);
+    view.setFloat32(p + 2, Math.fround(value) || 0, true);
     bytes.fill(255, p + 6, p + 16);
     inputs.forEach(({ node, port }, j) =>
       bytes.set([node, port], p + 6 + 2 * j),
