@@ -8,7 +8,9 @@ if (record) assert(compare && !process.env.CI);
 const folder = "test-results/fixture";
 mkdirSync(folder, { recursive: true });
 const server = await fixture();
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  args: ["--disable-lcd-text", "--font-render-hinting=none"],
+});
 const results = {};
 function contrast(a, b) {
   function L(rgb) {
