@@ -4,6 +4,7 @@
     "name": "cv",
     "inputs": "",
     "outputs": "ce",
+    "valueRole": "lane",
     "modes": [
       "A-P"
     ]
@@ -13,6 +14,7 @@
     "name": "stereo",
     "inputs": "",
     "outputs": "aa",
+    "valueRole": "zero",
     "modes": [
       "codec"
     ]
@@ -22,6 +24,7 @@
     "name": "encoder",
     "inputs": "",
     "outputs": "ce",
+    "valueRole": "zero",
     "modes": [
       "I",
       "II"
@@ -32,6 +35,7 @@
     "name": "transport",
     "inputs": "",
     "outputs": "ec",
+    "valueRole": "zero",
     "modes": [
       "beat",
       "run"
@@ -42,6 +46,7 @@
     "name": "midi",
     "inputs": "",
     "outputs": "m",
+    "valueRole": "zero",
     "modes": [
       "events"
     ]
@@ -51,6 +56,7 @@
     "name": "voice",
     "inputs": "m",
     "outputs": "cce",
+    "valueRole": "voice",
     "modes": [
       "last",
       "oldest",
@@ -62,6 +68,13 @@
     "name": "midiOut",
     "inputs": "ecc",
     "outputs": "m",
+    "valueRole": "channel",
+    "valueModes": [
+      "note",
+      "cc",
+      "bend",
+      "pressure"
+    ],
     "modes": [
       "note",
       "cc",
@@ -75,6 +88,7 @@
     "name": "send",
     "inputs": "m",
     "outputs": "",
+    "valueRole": "zero",
     "modes": [
       "port"
     ]
@@ -84,6 +98,7 @@
     "name": "param",
     "inputs": "",
     "outputs": "c",
+    "valueRole": "parameter",
     "modes": [
       "index"
     ]
@@ -93,6 +108,7 @@
     "name": "const",
     "inputs": "",
     "outputs": "c",
+    "valueRole": "literal",
     "modes": [
       "value"
     ]
@@ -102,6 +118,7 @@
     "name": "math",
     "inputs": "cc",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "add",
       "sub",
@@ -120,6 +137,7 @@
     "name": "curve",
     "inputs": "c",
     "outputs": "c",
+    "valueRole": "coefficient",
     "modes": [
       "exp",
       "log",
@@ -138,6 +156,7 @@
     "name": "logic",
     "inputs": "cc",
     "outputs": "ce",
+    "valueRole": "zero",
     "modes": [
       "gt",
       "lt",
@@ -154,6 +173,7 @@
     "name": "hold",
     "inputs": "ce",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "sample",
       "toggle",
@@ -167,6 +187,7 @@
     "name": "select",
     "inputs": "ccc",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "switch",
       "mix"
@@ -177,6 +198,7 @@
     "name": "events",
     "inputs": "ee",
     "outputs": "e",
+    "valueRole": "zero",
     "modes": [
       "merge",
       "choke",
@@ -188,6 +210,7 @@
     "name": "clock",
     "inputs": "ecc",
     "outputs": "ec",
+    "valueRole": "zero",
     "modes": [
       "divide",
       "multiply",
@@ -201,6 +224,7 @@
     "name": "sequence",
     "inputs": "ec",
     "outputs": "ce",
+    "valueRole": "zero",
     "modes": [
       "step",
       "random",
@@ -214,6 +238,7 @@
     "name": "noise",
     "inputs": "e",
     "outputs": "ac",
+    "valueRole": "zero",
     "modes": [
       "white",
       "pink",
@@ -225,6 +250,7 @@
     "name": "osc",
     "inputs": "ccca",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "sine",
       "saw",
@@ -238,6 +264,7 @@
     "name": "drum",
     "inputs": "ecc",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "membrane",
       "rim",
@@ -252,6 +279,7 @@
     "name": "env",
     "inputs": "ecc",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "attackDecay",
       "gate",
@@ -264,6 +292,7 @@
     "name": "signal",
     "inputs": "c",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "hold",
       "linear"
@@ -274,6 +303,7 @@
     "name": "gain",
     "inputs": "ac",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "multiply",
       "pan"
@@ -284,6 +314,7 @@
     "name": "combine",
     "inputs": "aa",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "add",
       "multiply",
@@ -295,6 +326,7 @@
     "name": "shape",
     "inputs": "acc",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "soft",
       "fold",
@@ -308,6 +340,7 @@
     "name": "filter",
     "inputs": "acc",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "low",
       "high",
@@ -323,6 +356,7 @@
     "name": "delay",
     "inputs": "ac",
     "outputs": "a",
+    "valueRole": "frames",
     "modes": [
       "tap",
       "linear"
@@ -333,6 +367,7 @@
     "name": "record",
     "inputs": "aee",
     "outputs": "b",
+    "valueRole": "frames",
     "modes": [
       "loop",
       "freeze"
@@ -343,6 +378,7 @@
     "name": "grain",
     "inputs": "bcec",
     "outputs": "ac",
+    "valueRole": "stereoChannel",
     "modes": [
       "forward",
       "reverse",
@@ -354,6 +390,7 @@
     "name": "asset",
     "inputs": "",
     "outputs": "b",
+    "valueRole": "slot",
     "modes": [
       "slot"
     ]
@@ -363,6 +400,7 @@
     "name": "sample",
     "inputs": "becc",
     "outputs": "ac",
+    "valueRole": "stereoChannel",
     "modes": [
       "oneShot",
       "loop",
@@ -375,6 +413,7 @@
     "name": "analyse",
     "inputs": "aa",
     "outputs": "cc",
+    "valueRole": "zero",
     "modes": [
       "rms",
       "peak",
@@ -389,6 +428,7 @@
     "name": "fft",
     "inputs": "a",
     "outputs": "cc",
+    "valueRole": "band",
     "modes": [
       "band",
       "flux",
@@ -400,6 +440,7 @@
     "name": "dynamics",
     "inputs": "acc",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "limit",
       "expand"
@@ -410,6 +451,7 @@
     "name": "out",
     "inputs": "aa",
     "outputs": "",
+    "valueRole": "zero",
     "modes": [
       "stereo"
     ]
@@ -419,6 +461,7 @@
     "name": "field",
     "inputs": "ecc",
     "outputs": "ce",
+    "valueRole": "zero",
     "modes": [
       "life",
       "wave",
@@ -432,6 +475,7 @@
     "name": "particle",
     "inputs": "ecc",
     "outputs": "ce",
+    "valueRole": "zero",
     "modes": [
       "ballistic",
       "walk",
@@ -443,6 +487,7 @@
     "name": "color",
     "inputs": "ccc",
     "outputs": "r",
+    "valueRole": "zero",
     "modes": [
       "rgb",
       "hsv"
@@ -453,6 +498,7 @@
     "name": "geometry",
     "inputs": "ccccr",
     "outputs": "v",
+    "valueRole": "zero",
     "modes": [
       "line",
       "rect",
@@ -466,6 +512,7 @@
     "name": "raster",
     "inputs": "ccr",
     "outputs": "v",
+    "valueRole": "zero",
     "modes": [
       "pixel",
       "plot",
@@ -480,6 +527,7 @@
     "name": "layer",
     "inputs": "vv",
     "outputs": "v",
+    "valueRole": "zero",
     "modes": [
       "over",
       "add",
@@ -491,6 +539,7 @@
     "name": "display",
     "inputs": "v",
     "outputs": "",
+    "valueRole": "zero",
     "modes": [
       "frame"
     ]
@@ -500,6 +549,7 @@
     "name": "silence",
     "inputs": "",
     "outputs": "a",
+    "valueRole": "zero",
     "modes": [
       "zero"
     ]
@@ -509,6 +559,7 @@
     "name": "idle",
     "inputs": "",
     "outputs": "e",
+    "valueRole": "zero",
     "modes": [
       "none"
     ]
@@ -518,6 +569,10 @@
     "name": "midiValue",
     "inputs": "m",
     "outputs": "cce",
+    "valueRole": "controller",
+    "valueModes": [
+      "cc"
+    ],
     "modes": [
       "cc",
       "bend",
@@ -533,6 +588,7 @@
     "name": "schedule",
     "inputs": "ecc",
     "outputs": "e",
+    "valueRole": "zero",
     "modes": [
       "delay",
       "length",
@@ -545,6 +601,7 @@
     "name": "previous",
     "inputs": "c",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "sample"
     ]
@@ -554,6 +611,7 @@
     "name": "control",
     "inputs": "a",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "sample",
       "rms",
@@ -565,6 +623,7 @@
     "name": "lfo",
     "inputs": "ec",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "sine",
       "triangle",
@@ -577,6 +636,7 @@
     "name": "position",
     "inputs": "b",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "frames",
       "rate",
@@ -588,6 +648,7 @@
     "name": "state",
     "inputs": "e",
     "outputs": "c",
+    "valueRole": "zero",
     "modes": [
       "held",
       "count",

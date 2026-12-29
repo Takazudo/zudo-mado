@@ -44,7 +44,7 @@ u8 opcode (1-based), u8 mode (zero-based index into modes), f32 value (positive 
 |Family|Port semantics in record order|
 |---|---|
 |cv, stereo, encoder, transport, midi|Select CV lane by value 0…15 → mV and edges. Stereo → L,R. Encoder mode → relative delta and push. Transport → beat events and phase. MIDI → typed messages|
-|voice, midiOut, send|Select voice slot by value 0…15 → note, normalized velocity, gate edges. Construct outgoing message from trigger, key and amount with channel in value. Send only explicit m to opted-in output|
+|voice, midiOut, send|Select voice slot by value 0…15 → note, normalized velocity, gate edges. Construct outgoing message from trigger, key and amount with channel in value except for clock. Send only explicit m to opted-in output|
 |param, const, math, curve, logic, hold, select, events|Parameter index or literal in value. Binary math and comparisons use left/right. Division by zero gives zero. Unary curve coefficient in value. Logic emits 0/1 and transition. Hold samples on event. Select interpolates two values by third. Events merge, choke or reset left with right|
 |clock, sequence, noise|Trigger, rate/divisor and phase → pulse and phase. Event and control → selected step and pulse. Noise reset → signal and uniform scalar. Use xorshift32 seeded from meta, shifts 13,17,5 unsigned|
 |osc, drum, env, signal|Frequency Hz, pulse width, phase cycles, audio FM Hz → waveform. Edge, pitch Hz and normalized velocity → percussion. Edge, attack and release seconds → envelope. Signal converts scalar to a|
@@ -53,6 +53,33 @@ u8 opcode (1-based), u8 mode (zero-based index into modes), f32 value (positive 
 |analyse, fft, dynamics|Analyse a pair → statistic and availability. FFT Hann 1024, hop 512, value 0…7 selects logarithmic band, returns feature and availability. Dynamics uses threshold and release seconds|
 |midiValue, schedule, previous, control, lfo, position, state|Decode message → first data, second data and matching event (CC index in value). Schedule trigger with sample delay and amount, ≤16 repeats within 48000 samples. Previous is an explicit one-sample scalar delay. Control down-samples audio. LFO uses reset and rate Hz. Position reads buffer properties. State extracts a held event attribute.|
 |field, particle, color, geometry, raster, layer, display|Trigger and two coordinates → energy and collision. Field ≤32×16, particle pool ≤128. Three normalized channels → color. Four coordinates and color → shape. Raster plots x,y,color. Layers compose two command lists, display clips to bounds. Silence and idle provide zero or no events|
+
+### Static value by operator
+
+[operators.json](operators.json) assigns a valueRole to each opcode. It applies to every mode unless valueModes lists only the modes using it. In the remaining modes the role is zero. These are validation rules for the existing 16-byte record, with no changes to opcodes, modes or wire layout.
+
+|Operator|Role|Allowed value|
+|---|---|---|
+|cv|lane|A…P as 0…15|
+|voice|voice|Voice 0…15|
+|midiOut|channel|0…15 for note, cc, bend and pressure. Clock requires zero|
+|midiValue|controller|Controller 0…127 for cc. All other modes require zero|
+|param|parameter|Index into meta.parameters|
+|asset|slot|Index into meta.slots|
+|const|literal|Scalar constant|
+|curve|coefficient|Unary curve coefficient|
+|delay, record|frames|Ring capacity 16…192000|
+|sample, grain|stereoChannel|0 left, 1 right|
+|fft|band|Logarithmic band 0…7|
+|stereo, encoder, transport, midi, send|zero|Reserved|
+|math, logic, hold, select, events, clock, sequence, noise|zero|Reserved|
+|osc, drum, env, signal, gain, combine, shape, filter, analyse, dynamics, out|zero|Reserved|
+|field, particle, color, geometry, raster, layer, display|zero|Reserved|
+|silence, idle, schedule, previous, control, lfo, position, state|zero|Reserved|
+
+All indexes start at zero. Only literal and coefficient permit fractional values, within the schema bounds of −1000000…1000000. All other roles require integers. Reserved values must equal zero before conversion to binary32. Encode them as four zero bytes. Reject nonzero reserved values with PARAM both in source and in checksummed records. Binary negative zero remains noncanonical (CANONICAL).
+
+### Resource limits
 
 All control inputs are finite, default normalized 0…1 except signed pitch/rate, physical units and pixel coordinates. Static value is zero when unused. Cap sequences at 64 steps and 16 simultaneous grains. Cost units per node are FFT 32, field 16, particle/grain/drum 8, filter/osc 4, otherwise 1. Sum ≤512. Delay/record capacities 16…192000 frames, total float rings ≤4 MiB. Reserve ≤1 MiB further DSP state and ≤4096 drawing commands per frame. Preflight these before init. Init clears pools and seeds, reset clears state and replays the seed without retaining notes, stop cancels events, fades and releases resources before slot replacement. Catalog rows list required building blocks, not implementations. K owns the numerical kernels and native/WASM/ARM evidence.
 

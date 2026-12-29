@@ -156,7 +156,7 @@ export function readSpiControl(bytes) {
   return out;
 }
 
-export function resumeOffset(pending, claim) {
+export function resumeOffset(pending, claim, slotCount = 128) {
   requireWire(
     pending && claim && pending.boardId && pending.boardId === claim.boardId,
     "BOARD",
@@ -175,6 +175,19 @@ export function resumeOffset(pending, claim) {
       "STALE",
     );
   requireWire(["paused", "verifiedPaused"].includes(pending.state), "STATE");
+  // The two records can agree on an invalid destination. Capacity comes
+  // from the device inventory, never from either record.
+  requireWire(
+    pending.target === "pair"
+      ? pending.slot === null
+      : Number.isInteger(slotCount) &&
+          slotCount >= 128 &&
+          slotCount <= 0x100000000 &&
+          Number.isInteger(pending.slot) &&
+          pending.slot >= 0 &&
+          pending.slot < slotCount,
+    "RANGE",
+  );
   requireWire(
     Number.isInteger(pending.size) &&
       pending.size > 0 &&

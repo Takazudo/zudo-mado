@@ -146,3 +146,80 @@ test("every raster operand is charged even when subtrees are shared", async () =
   bad.set(await digest(bad.subarray(0, -32)), bad.length - 32);
   await assert.rejects(unpack(bad), /BUDGET/);
 });
+
+async function reservedValue(source, index, value) {
+  const bytes = await pack(source);
+  const view = new DataView(bytes.buffer);
+  const pos = 12 + view.getUint32(8, true) + 16 * index + 2;
+  assert.equal(view.getUint32(pos, true), 0);
+  const changed = structuredClone(source);
+  changed.nodes[index].value = value;
+  view.setFloat32(pos, value, true);
+  bytes.set(await digest(bytes.subarray(0, -32)), bytes.length - 32);
+  const label = source.nodes[index].op + "[" + source.nodes[index].mode + "]";
+  for (const [api, action] of [
+    ["validate", () => validate(changed)],
+    ["pack", () => pack(changed)],
+    ["unpack", () => unpack(bytes)],
+  ])
+    await assert.rejects(async () => action(), /PARAM/, label + " " + api);
+}
+for (const op of ["stereo", "gain", "out", "color", "raster"]) {
+  test(
+    op + " rejects nonzero reserved values in source and rehashed bytes",
+    async () => {
+      await reservedValue(
+        graph,
+        graph.nodes.findIndex((n) => n.op === op),
+        123,
+      );
+    },
+  );
+}
+
+test("every operator mode has an explicit static value policy", async () => {
+  const base = structuredClone(graph);
+  base.meta.capabilities = 255;
+  base.meta.slots = [{ name: "test.wav", fallback: "noise" }];
+  base.nodes.push(
+    { op: "idle", mode: 0, value: 0, inputs: [] },
+    { op: "midi", mode: 0, value: 0, inputs: [] },
+    { op: "asset", mode: 0, value: 0, inputs: [] },
+  );
+  const sources = { a: 0, c: 1, r: 6, v: 7, e: 9, m: 10, b: 11 };
+  const used = {
+    cv: 15,
+    voice: 15,
+    midiOut: 15,
+    param: 0,
+    const: -1.25,
+    curve: 0.5,
+    delay: 16,
+    record: 192000,
+    grain: 1,
+    asset: 0,
+    sample: 1,
+    fft: 7,
+    midiValue: 127,
+  };
+  for (const { name, inputs, modes } of operators) {
+    for (const [mode, kind] of modes.entries()) {
+      const source = structuredClone(base);
+      const index =
+        name === "out" ? 4 : name === "display" ? 8 : source.nodes.length;
+      const value =
+        (name === "midiOut" && kind === "clock") ||
+        (name === "midiValue" && kind !== "cc")
+          ? undefined
+          : used[name];
+      source.nodes[index] = {
+        op: name,
+        mode,
+        value: value ?? 0,
+        inputs: [...inputs].map((type) => ({ node: sources[type], port: 0 })),
+      };
+      if (value === undefined) await reservedValue(source, index, 1);
+      else assert.deepEqual(await unpack(await pack(source)), source);
+    }
+  }
+});

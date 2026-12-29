@@ -189,10 +189,23 @@ test("resume binds staged and verified transactions to one device and target", (
         () => resumeOffset(record, { ...claim, [key]: "changed" }),
         /BOARD|STALE/,
       );
-    assert.throws(
-      () => resumeOffset({ ...record, state: "trial" }, claim),
-      /STATE/,
-    );
+    for (const invalid of [
+      "trial",
+      "active",
+      "staging",
+      "verified",
+      "idle",
+      "rollback",
+      "recovery",
+      "other",
+      null,
+      undefined,
+    ]) {
+      assert.throws(
+        () => resumeOffset({ ...record, state: invalid }, claim),
+        /STATE/,
+      );
+    }
     assert.throws(
       () => resumeOffset({ ...record, nextOffset: 1501 }, claim),
       /RANGE/,
@@ -200,5 +213,73 @@ test("resume binds staged and verified transactions to one device and target", (
     const verified = { ...record, state: "verifiedPaused" };
     assert.throws(() => resumeOffset(verified, claim), /RANGE/);
     assert.equal(resumeOffset({ ...verified, nextOffset: 1500 }, claim), 1500);
+  }
+});
+
+for (const [target, slot] of [
+  ["pair", 101],
+  ["program", null],
+  ["program", -1],
+  ["program", 101.5],
+]) {
+  test(
+    "matching invalid resume destination " +
+      target +
+      "/" +
+      slot +
+      " is rejected",
+    () => {
+      const {
+        state: initial,
+        nextOffset,
+        ...claim
+      } = { ...vectors.pending, target, slot };
+      for (const state of [initial, "verifiedPaused"]) {
+        const pending = {
+          ...claim,
+          state,
+          nextOffset: state === "paused" ? nextOffset : claim.size,
+        };
+        assert.throws(() => resumeOffset(pending, claim), /RANGE/);
+      }
+    },
+  );
+}
+test("program slots respect confirmed capacity and preserve transfer limits", () => {
+  const { state, nextOffset, ...claim } = vectors.pending;
+  for (const slot of [0, 99, 100, 127]) {
+    const identity = { ...claim, slot, size: 65536 };
+    for (const offset of [0, 65536])
+      assert.equal(
+        resumeOffset({ ...identity, state, nextOffset: offset }, identity),
+        offset,
+      );
+  }
+  for (const slot of [128, "101", true, NaN, Infinity, 2 ** 32]) {
+    const identity = { ...claim, slot };
+    assert.throws(
+      () => resumeOffset({ ...identity, state, nextOffset }, identity),
+      /RANGE|STALE/,
+    );
+  }
+  const extra = { ...claim, slot: 128 };
+  const pending = { ...extra, state, nextOffset };
+  assert.equal(resumeOffset(pending, extra, 129), 1024);
+  for (const count of [null, 127, 128, 129.5, Infinity, 2 ** 32 + 1]) {
+    assert.throws(() => resumeOffset(pending, extra, count), /RANGE/);
+  }
+  const pair = { ...claim, target: "pair", slot: null, size: 0xffffffff };
+  assert.equal(
+    resumeOffset({ ...pair, state, nextOffset: pair.size }, pair),
+    pair.size,
+  );
+  for (const record of [
+    { ...claim, size: 65537 },
+    { ...pair, size: 2 ** 32 },
+  ]) {
+    assert.throws(
+      () => resumeOffset({ ...record, state, nextOffset }, record),
+      /RANGE/,
+    );
   }
 });

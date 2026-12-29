@@ -130,7 +130,6 @@ export function validate(program, version = "1.0.0", available = 255) {
         "CYCLE",
       );
     });
-    if (op === "display") check(value === 0, "PARAM");
     if (op === "display" || t.outputs === "v") {
       // A shared layer saves storage, but each operand still executes.
       const expanded = inputs.reduce(
@@ -141,22 +140,30 @@ export function validate(program, version = "1.0.0", available = 255) {
       draw[i] = expanded;
       if (op === "display") drawCommands = expanded;
     }
+    const role =
+      t.valueModes && !t.valueModes.includes(t.modes[mode])
+        ? "zero"
+        : t.valueRole;
     const limit = {
-      cv: 16,
-      param: parameters.length,
-      asset: slots.length,
+      lane: 16,
+      parameter: parameters.length,
+      slot: slots.length,
       voice: 16,
-      midiOut: 16,
-      sample: 2,
-      grain: 2,
-      midiValue: 128,
-      fft: 8,
-    }[op];
-    if (limit !== undefined)
+      channel: 16,
+      stereoChannel: 2,
+      controller: 128,
+      band: 8,
+    }[role];
+    if (limit !== undefined) {
       check(Number.isInteger(value) && value >= 0 && value < limit, "PARAM");
-    if (op === "record" || op === "delay") {
+    } else if (role === "frames") {
       check(Number.isInteger(value) && value >= 16 && value <= 192000, "PARAM");
       memory += 4 * value;
+    } else if (role === "zero") {
+      check(value === 0, "PARAM");
+    } else {
+      // The graph schema already bounds these two scalar roles.
+      check(role === "literal" || role === "coefficient", "SCHEMA");
     }
     required |=
       {
