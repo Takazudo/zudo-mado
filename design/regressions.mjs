@@ -59,9 +59,29 @@ export async function regressions(browser, url) {
       .locator("canvas")
       .first()
       .evaluate((c) => c.toDataURL());
+  // The virtual timer controls playback, not Chromium's media change event.
+  // Observe that event independently before checking the app's response.
+  async function changeMotion(reducedMotion) {
+    await page.evaluate(() => {
+      window.nextMotion = new Promise((resolve) =>
+        matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
+          "change",
+          (event) => resolve(event.matches),
+          { once: true },
+        ),
+      );
+    });
+    await page.emulateMedia({ reducedMotion });
+    await page.waitForFunction(
+      async (expected) => (await window.nextMotion) === expected,
+      reducedMotion === "reduce",
+      { timeout: 3000 },
+    );
+  }
   await play.click();
   await page.clock.runFor(120);
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await play.getAttribute("aria-pressed"), "true");
+  await changeMotion("reduce");
   await page.clock.runFor(60);
   assert.equal(await play.getAttribute("aria-pressed"), "false");
   const stopped = await read();
@@ -72,7 +92,7 @@ export async function regressions(browser, url) {
   assert.notEqual(next, stopped);
   await page.clock.runFor(300);
   assert.equal(await read(), next);
-  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await changeMotion("no-preference");
   await page.clock.runFor(100);
   assert.equal(await read(), next);
   assert.equal(await play.textContent(), "動きを見る");
