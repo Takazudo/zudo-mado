@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 import {
   operators,
+  digest,
   pack,
   unpack,
   validate,
@@ -50,4 +51,98 @@ test("coverage plan covers 001–100 with defined opcodes", () => {
     for (const op of ops.split(" "))
       assert(operators.some((t) => t.name === op));
   });
+});
+test("engine versions and capability masks are canonical before any coercion", async () => {
+  const bytes = await pack(graph);
+  for (const version of [
+    "1",
+    "1.0",
+    "1.0.0.0",
+    "01.0.0",
+    "1.00.0",
+    "1.0.01",
+    "1.0.-0",
+    "+1.0.0",
+    "1..0",
+    "1.0.1e2",
+    "1.0.0x0",
+    "1.0.0\n",
+    "1.0. 1",
+    "1.0.10000",
+    "1.10000.0",
+    null,
+    {},
+    1,
+  ]) {
+    assert.throws(() => validate(graph, version), /VERSION/);
+    await assert.rejects(unpack(bytes, version), /VERSION/);
+  }
+  for (const mask of [
+    -1,
+    34.5,
+    256,
+    511,
+    2 ** 32 + 34,
+    Infinity,
+    NaN,
+    true,
+    null,
+    "255",
+  ]) {
+    assert.throws(() => validate(graph, "1.0.0", mask), /CAPABILITY/);
+    await assert.rejects(unpack(bytes, "1.0.0", mask), /CAPABILITY/);
+  }
+  assert.deepEqual(await unpack(bytes, "1.9999.9999", 34), graph);
+});
+test("validation and packing enforce the same closed record and display value", async () => {
+  const extra = { ...graph, script: "forbidden" };
+  const nonzero = structuredClone(graph);
+  nonzero.nodes.at(-1).value = 1;
+  for (const [source, why] of [
+    [extra, /FORMAT/],
+    [nonzero, /PARAM/],
+  ]) {
+    assert.throws(() => validate(source), why);
+    await assert.rejects(pack(source), why);
+  }
+  const bytes = await pack(graph);
+  new DataView(bytes.buffer).setFloat32(bytes.length - 46, 1, true);
+  bytes.set(await digest(bytes.subarray(0, -32)), bytes.length - 32);
+  await assert.rejects(unpack(bytes), /PARAM/);
+});
+function shared(depth) {
+  const p = structuredClone(graph);
+  const display = p.nodes.pop();
+  for (let i = 0; i < depth; i++) {
+    const input = { node: p.nodes.length - 1, port: 0 };
+    p.nodes.push({
+      op: "layer",
+      mode: i % 3,
+      value: 0,
+      inputs: [input, input],
+    });
+  }
+  display.inputs[0].node = p.nodes.length - 1;
+  p.nodes.push(display);
+  return p;
+}
+test("every raster operand is charged even when subtrees are shared", async () => {
+  const exact = shared(11);
+  assert.equal(validate(exact).drawCommands, 4096);
+  assert.deepEqual(await unpack(await pack(exact)), exact);
+  for (const depth of [12, 119]) {
+    const tooMany = shared(depth);
+    assert.throws(() => validate(tooMany), /BUDGET/);
+    await assert.rejects(pack(tooMany), /BUDGET/);
+  }
+  // Same-length valid file with an altered shared edge and a fresh checksum.
+  const single = shared(12);
+  single.nodes.at(-2).inputs = [
+    { node: 7, port: 0 },
+    { node: 7, port: 0 },
+  ];
+  const bad = await pack(single);
+  bad[bad.length - 58] = bad[bad.length - 56] = single.nodes.length - 3;
+  bad.set(await digest(bad.subarray(0, -32)), bad.length - 32);
+  await assert.rejects(unpack(bad), /BUDGET/);
 });

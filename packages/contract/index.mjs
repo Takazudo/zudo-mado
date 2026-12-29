@@ -68,8 +68,27 @@ function shape(s, x) {
   }
 }
 const rank = (v) => v.split(".").reduce((n, a) => 10000 * n + Number(a), 0);
-export function validate({ meta, nodes }, version = "1.0.0", available = 255) {
-  shape(schema, { meta, nodes });
+const engineVersion = new RegExp(
+  schema.properties.meta.properties.version.pattern,
+);
+export const maxDrawCommands = 4096;
+export function validate(program, version = "1.0.0", available = 255) {
+  shape(schema, program);
+  const { meta, nodes } = program;
+  check(
+    typeof version === "string" &&
+      version.length <= 14 &&
+      engineVersion.test(version),
+    "VERSION",
+  );
+  check(
+    Number.isInteger(available) && available >= 0 && available <= 255,
+    "CAPABILITY",
+  );
+  check(
+    44 + 16 * nodes.length + utf8.encode(canonical(meta)).length <= 65536,
+    "SIZE",
+  );
   check(
     rank(meta.engine.min) <= rank(version) &&
       rank(version) < rank(meta.engine.before),
@@ -98,6 +117,8 @@ export function validate({ meta, nodes }, version = "1.0.0", available = 255) {
   let memory = 0,
     cost = 0,
     required = 0;
+  const draw = new Uint16Array(nodes.length);
+  let drawCommands = 0;
   const types = nodes.map((n) => operators.find((t) => t.name === n.op));
   nodes.forEach(({ op, inputs, value, mode }, i) => {
     const t = types[i];
@@ -109,6 +130,17 @@ export function validate({ meta, nodes }, version = "1.0.0", available = 255) {
         "CYCLE",
       );
     });
+    if (op === "display") check(value === 0, "PARAM");
+    if (op === "display" || t.outputs === "v") {
+      // A shared layer saves storage, but each operand still executes.
+      const expanded = inputs.reduce(
+        (sum, input, j) => sum + (t.inputs[j] === "v" ? draw[input.node] : 0),
+        1,
+      );
+      check(expanded <= maxDrawCommands, "BUDGET");
+      draw[i] = expanded;
+      if (op === "display") drawCommands = expanded;
+    }
     const limit = {
       cv: 16,
       param: parameters.length,
@@ -146,13 +178,12 @@ export function validate({ meta, nodes }, version = "1.0.0", available = 255) {
   check(cost <= 512 && memory <= 4194304, "BUDGET");
   for (const op of ["out", "display"])
     check(nodes.filter((n) => n.op === op).length === 1, "OUTPUT");
-  return { cost, memory };
+  return { cost, memory, drawCommands };
 }
 export async function digest(bytes) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 }
 export async function pack(program) {
-  shape(schema, program);
   validate(program);
   const json = utf8.encode(canonical(program.meta));
   const length = 12 + json.length + 16 * program.nodes.length;

@@ -1,5 +1,5 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { inspect, verify } from "./verify-suite.mjs";
 import suites from "./suites.json" with { type: "json" };
 import assert from "node:assert/strict";
 const [mode, base] = process.argv.slice(2);
@@ -16,27 +16,39 @@ function tracked(...args) {
     .split("\0")
     .filter(Boolean);
 }
+const paths = new Map(keys.map((key) => [key, []]));
+function owner(file) {
+  return owners.find(({ path }) => file === path || file.startsWith(path + "/"))
+    ?.key;
+}
+for (const file of tracked(
+  "ls-files",
+  "-z",
+  "--cached",
+  "--others",
+  "--exclude-standard",
+)) {
+  const key = owner(file);
+  if (!key && ["present", "matrix", "all", "site-partial"].includes(mode))
+    throw Error("Unassigned path " + file + " — request F mapping");
+  if (key) paths.get(key).push(file);
+}
 function assembled() {
-  const files = tracked(
-    "ls-files",
-    "-z",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-  );
+  const work = new Set(["F", ...keys.filter((k) => paths.get(k).length)]);
   if (base) {
     assert.match(base, /^[0-9a-f]{40}$/);
-    files.push(
-      ...tracked("diff", "--no-renames", "--name-only", "-z", base, "HEAD"),
-    );
-  }
-  const work = new Set(["F"]);
-  for (const file of files) {
-    const owner = owners.find(
-      ({ path }) => file === path || file.startsWith(path + "/"),
-    );
-    assert(owner, "Unassigned path " + file + " — request F mapping");
-    work.add(owner.key);
+    for (const file of tracked(
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      base,
+      "HEAD",
+    )) {
+      const key = owner(file);
+      assert(key, "Unassigned path " + file + " — request F mapping");
+      work.add(key);
+    }
   }
   return keys.filter((key) => work.has(key));
 }
@@ -50,47 +62,29 @@ const plan =
       : mode === "present" || mode === "matrix"
         ? assembled()
         : [mode];
-function entry(key) {
-  assert(keys.includes(key), "Unknown suite " + key);
-  const path = suites[key][0] + "/check.mjs";
-  assert(
-    lstatSync(path, { throwIfNoEntry: false })?.isFile(),
-    "Missing suite " + key + " " + path,
-  );
-  return path;
-}
+const lane = process.env.MADO_CI_LANE;
+const jobs = [
+  "assembled",
+  ...Object.keys(lanes).filter((l) => lanes[l].some((k) => plan.includes(k))),
+];
 if (mode === "matrix") {
-  plan.forEach(entry);
-  const jobs = [
-    "assembled",
-    ...Object.keys(lanes).filter((l) => lanes[l].some((k) => plan.includes(k))),
-  ];
+  for (const key of plan) inspect(key, paths.get(key));
   console.log(JSON.stringify(jobs));
 } else {
   if (mode === "site-partial")
     console.log("PARTIAL SITE ONLY — excludes H B O E J");
-  let errors = 0;
-  const lane = process.env.MADO_CI_LANE;
-  assert(!lane || ["assembled", ...Object.keys(lanes)].includes(lane));
+  if (mode === "present" && lane)
+    assert(jobs.includes(lane), "No work for lane " + lane);
   for (const key of plan) {
-    if (
-      mode === "present" &&
-      lane &&
-      lane !==
-        (Object.keys(lanes).find((l) => lanes[l].includes(key)) ?? "assembled")
-    )
-      continue;
     try {
-      const path = entry(key);
-      console.log("Running", key, path);
-      const child = spawnSync(process.execPath, [path], { stdio: "inherit" });
-      if (child.error) throw child.error;
-      if (child.status !== 0)
-        throw Error(key + " failed " + (child.signal ?? child.status));
+      const suite = inspect(key, paths.get(key));
+      const target =
+        Object.keys(lanes).find((l) => lanes[l].includes(key)) ?? "assembled";
+      if (mode === "present" && lane && lane !== target) continue;
+      await verify(key, suite);
     } catch (error) {
       console.error(error.message);
-      errors++;
+      process.exitCode = 1;
     }
   }
-  if (errors) process.exitCode = 1;
 }

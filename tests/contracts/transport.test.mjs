@@ -49,3 +49,156 @@ test("RP and Seed exchange little endian sensor and frame blocks", () => {
     }
   }
 });
+
+import {
+  streamDecoder,
+  readExport,
+  spiControl,
+  readSpiControl,
+  resumeOffset,
+} from "../../packages/contract/wire.mjs";
+import { digest, pack, unpack } from "../../packages/contract/index.mjs";
+import example from "../../contracts/example.json" with { type: "json" };
+
+test("CDC arbitrary segmentation, coalescing and disconnect discard", () => {
+  const first = frame({
+    type: 4,
+    seq: 3,
+    payload: new Uint8Array(1024).fill(90),
+  });
+  const second = Uint8Array.fromHex(frames[0]);
+  const stream = new Uint8Array([...first, ...second]);
+  for (let i = 0; i <= stream.length; i++) {
+    const packets = [];
+    const decoder = streamDecoder((p) => packets.push(frame(p)));
+    decoder.push(stream.subarray(0, i));
+    decoder.push(stream.subarray(i));
+    decoder.finish();
+    assert.deepEqual(packets, [first, second]);
+  }
+  const partial = streamDecoder(() => assert.fail());
+  partial.push(first.subarray(0, -1));
+  assert.throws(() => partial.finish(), /TRUNCATED/);
+  assert.throws(() => partial.push(second), /STATE/);
+  const resumed = [];
+  streamDecoder((p) => resumed.push(p.type)).push(second);
+  assert.deepEqual(resumed, [1]);
+  first[30] ^= 1;
+  assert.throws(() => streamDecoder(() => assert.fail()).push(first), /CRC/);
+  first[12] = 1;
+  assert.throws(
+    () => streamDecoder(() => assert.fail()).push(first.subarray(0, 16)),
+    /SIZE/,
+  );
+});
+test("export pages are bound to sequence, byte offset, LIST size and digest", async () => {
+  const original = await pack(example);
+  for (const bytes of [
+    original,
+    new Uint8Array(1500),
+    new Uint8Array(2048),
+    new Uint8Array(65536),
+  ]) {
+    const list = { size: bytes.length, digest: (await digest(bytes)).toHex() };
+    let pages = 0;
+    const reply = (req) => ({
+      ...req,
+      type: 4,
+      payload: bytes.slice(req.offset, req.offset + 1024),
+    });
+    const copy = await readExport(list, 0xffffffff, (req) => {
+      assert.deepEqual(req, {
+        type: 11,
+        seq: (0xffffffff + pages) >>> 0,
+        offset: 1024 * pages++,
+      });
+      return frame(reply(req));
+    });
+    assert.deepEqual(copy, bytes);
+    if (bytes === original) assert.deepEqual(await unpack(copy), example);
+    for (const change of [
+      { type: 15 },
+      { seq: 44 },
+      { offset: 1 },
+      { payload: new Uint8Array() },
+    ]) {
+      await assert.rejects(
+        readExport(list, 0, (req) => frame({ ...reply(req), ...change })),
+        /SIZE|STALE/,
+      );
+    }
+    await assert.rejects(
+      readExport({ ...list, digest: "wrong" }, 0, (req) => frame(reply(req))),
+      /DIGEST/,
+    );
+  }
+  await assert.rejects(
+    readExport({ size: 65537 }, 0, () => assert.fail()),
+    /SIZE/,
+  );
+});
+test("SPI NACK, control, response and poll agree with independent CRC vectors", () => {
+  const header = { seq: 42, epoch: 7 };
+  const commands = [
+    { type: 6, code: "SEQUENCE", expected: 41 },
+    { type: 7, packet: readFrame(Uint8Array.fromHex(frames[2])) },
+    {
+      type: 8,
+      packet: { type: 15, seq: 2, offset: 4, payload: new Uint8Array() },
+    },
+    { type: 9 },
+  ];
+  vectors.control.forEach(([prefix, check], i) => {
+    const bytes = new Uint8Array(1024);
+    bytes.set(Uint8Array.fromHex(prefix));
+    bytes.set(Uint8Array.fromHex(check), 1020);
+    const expected = { ...header, ...commands[i] };
+    assert.deepEqual(spiControl(expected), bytes);
+    assert.deepEqual(readSpiControl(bytes), expected);
+    bytes[1019] ^= 1;
+    assert.throws(() => readSpiControl(bytes), /CRC/);
+    new DataView(bytes.buffer).setUint32(
+      1020,
+      crc(bytes.subarray(0, 1020)),
+      true,
+    );
+    assert.throws(() => readSpiControl(bytes), /FORMAT/);
+  });
+  const data = (n) =>
+    spiControl({
+      ...header,
+      type: 7,
+      packet: { seq: 3, type: 4, payload: new Uint8Array(n) },
+    });
+  assert.equal(readSpiControl(data(968)).packet.payload.length, 968);
+  assert.throws(() => data(969), /SIZE/);
+  assert.throws(
+    () => spiControl({ ...header, type: 6, code: "unknown", expected: 0 }),
+    /FORMAT/,
+  );
+});
+test("resume binds staged and verified transactions to one device and target", () => {
+  for (const record of [
+    vectors.pending,
+    { ...vectors.pending, target: "pair", slot: null },
+  ]) {
+    const { state, nextOffset, ...claim } = record;
+    assert.equal(resumeOffset(record, claim), 1024);
+    for (const key of Object.keys(claim))
+      assert.throws(
+        () => resumeOffset(record, { ...claim, [key]: "changed" }),
+        /BOARD|STALE/,
+      );
+    assert.throws(
+      () => resumeOffset({ ...record, state: "trial" }, claim),
+      /STATE/,
+    );
+    assert.throws(
+      () => resumeOffset({ ...record, nextOffset: 1501 }, claim),
+      /RANGE/,
+    );
+    const verified = { ...record, state: "verifiedPaused" };
+    assert.throws(() => resumeOffset(verified, claim), /RANGE/);
+    assert.equal(resumeOffset({ ...verified, nextOffset: 1500 }, claim), 1500);
+  }
+});

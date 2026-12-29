@@ -1,3 +1,4 @@
+import { regressions } from "./regressions.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
@@ -287,6 +288,10 @@ async function verify(width, height, colorScheme, hasTouch) {
   await context.close();
 }
 try {
+  await regressions(
+    browser,
+    "http://127.0.0.1:" + server.httpServer.address().port + "/__fixture/",
+  );
   for (const [w, h] of [
     [360, 800],
     [767, 900],

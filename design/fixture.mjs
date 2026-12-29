@@ -47,15 +47,34 @@ $("#login").onclick = () => {
 const dialog = $("dialog"),
   button = $("#save"),
   error = $("[role=alert]");
+let generation = 0;
+function invalidate() {
+  generation++;
+  button.disabled = false;
+  button.ariaBusy = "false";
+  button.textContent = "下書きに保存";
+}
 $("#new").onclick = () => {
+  invalidate();
   error.hidden = true;
   dialog.showModal();
   $("#title").focus();
 };
-$("#cancel").onclick = () => dialog.close();
-dialog.onclose = () => $("#new").focus();
+$("#cancel").onclick = () => {
+  invalidate();
+  dialog.close();
+};
+dialog.oncancel = invalidate;
+dialog.onclose = () => {
+  // A close event can be delivered after a subsequent showModal().
+  if (!dialog.open) {
+    invalidate();
+    $("#new").focus();
+  }
+};
 $("form").onsubmit = async (e) => {
   e.preventDefault();
+  if (button.disabled || !dialog.open) return;
   const title = $("#title").value.trim();
   if (!member || !title) {
     error.hidden = false;
@@ -65,21 +84,18 @@ $("form").onsubmit = async (e) => {
     return;
   }
   error.hidden = true;
+  const operation = ++generation;
   button.disabled = true;
   button.ariaBusy = "true";
   button.textContent = "保存中…";
   await new Promise((resolve) => setTimeout(resolve, 450));
-  button.disabled = false;
-  button.ariaBusy = "false";
-  button.textContent = "下書きに保存";
-  if (!dialog.open) return;
+  if (operation !== generation || !dialog.open) return;
   $("#status").textContent = "「" + title + "」を下書きに保存しました。";
   cards[1].querySelector("h2").textContent = title;
   filter();
   dialog.close();
 };
-function draw(canvas, variant, t) {
-  const c = canvas.getContext("2d");
+function draw(c, variant, t) {
   for (let y = 0; y < 32; y++)
     for (let x = 0; x < 64; x++) {
       const a = x - 31.5,
@@ -119,18 +135,36 @@ cards.forEach((card, i) => {
     interval;
   const canvas = card.querySelector("canvas"),
     play = card.querySelector("button");
-  draw(canvas, i, t);
+  let context;
+  try {
+    context = canvas.getContext("2d");
+  } catch {}
+  if (!context) {
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    status.textContent = "この環境では光の見本を表示できません。";
+    canvas.replaceWith(status);
+    play.disabled = true;
+    return;
+  }
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  function stop() {
+    clearInterval(interval);
+    interval = null;
+    play.setAttribute("aria-pressed", "false");
+    play.textContent = motion.matches ? "次のコマへ" : "動きを見る";
+  }
+  motion.addEventListener("change", stop);
+  draw(context, i, t);
   play.onclick = () => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      draw(canvas, i, ++t);
-      play.textContent = "次のコマへ";
+    if (motion.matches) {
+      stop();
+      draw(context, i, ++t);
       return;
     }
-    if (interval) {
-      clearInterval(interval);
-      interval = null;
-    } else interval = setInterval(() => draw(canvas, i, (t += 0.08)), 60);
-    play.textContent = interval ? "停止" : "動きを見る";
-    play.setAttribute("aria-pressed", Boolean(interval));
+    if (interval) return stop();
+    interval = setInterval(() => draw(context, i, (t += 0.08)), 60);
+    play.textContent = "停止";
+    play.setAttribute("aria-pressed", "true");
   };
 });

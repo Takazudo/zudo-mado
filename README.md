@@ -35,6 +35,12 @@ Use `node tools/check.mjs KEY` with [the manifest](tools/suites.json). Each firs
 
 `node tools/check.mjs all` requires **all 26 writers** even during bootstrap. It will fail until they exist. `node tools/check.mjs site-partial` requires the I/D/L software scope including all packs and excludes only H, B, O, E and J. It is a partial gate only. No check here certifies hardware or enables a site.
 
+### Owner check interface
+
+From the first owned directory, check.mjs imports every owned *.test.mjs. Each such module must register at least one passing node:test test and contain a direct assertion such as assert.equal or t.assert.ok. Use these files to exercise the actual source, including failure cases. Wrap external runners in a test, check their result and preserve the child output. Skipped, cancelled, todo, missing or unexecuted tests fail. A script that merely exits zero provides no evidence. The planner checks structure and ownership. The runner checks test events and build artifacts. Reviewers still verify that assertions cover the intended behavior.
+
+Include implementation files outside test directories, using the [owner-specific types](tools/verify-suite.mjs). For each P pack include all ten ordered graph.json and manifest.json pairs. For K, O, E include C or C++ sources. Build into the fresh absolute process.env.MADO_BUILD_DIR supplied by the runner. K must produce native (Linux x86-64 executable) and core.wasm (valid module with an exported function), O and E each firmware.elf (ARM executable). Run the actual parity and firmware software tests before returning. The runner removes its temporary directory afterward. Copy any diagnostic reports into test-results before exit. Request changes to the shared interface from F before depending on them.
+
 ## Integration points
 
 - [ZM1 graph, payload and lifecycle](contracts/ZM1.md), [SPI and CDC](contracts/transport.md), [API and SPA](contracts/api.md). Import the browser-compatible packages/contract/index.mjs by relative path. K owns actual DSP and SDK. P01…P10 supply programs/pNN/DDD/manifest.json. Apps supply apps/ID/app.json. Each has id equal to its directory. tools/discover.mjs sorts by ASCII ID and rejects duplicates.

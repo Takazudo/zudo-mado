@@ -60,6 +60,46 @@
     [
       "BEGIN ACTIVATE",
       "STATE"
+    ],
+    [
+      "BEGIN DATA VERIFY DISCONNECT MISMATCH MATCH ACTIVATE DISCONNECT HEALTH DISCONNECT",
+      "active"
+    ],
+    [
+      "BEGIN DATA VERIFY DISCONNECT MATCH DATA",
+      "STATE"
+    ],
+    [
+      "BEGIN DISCONNECT DISCONNECT POWER MATCH DATA VERIFY CANCEL",
+      "idle"
+    ],
+    [
+      "PAIR DATA DISCONNECT MATCH DATA VERIFY ACTIVATE DISCONNECT TIMEOUT RESTORE",
+      "idle"
+    ],
+    [
+      "PAIR DATA VERIFY DISCONNECT POWER RESTORE",
+      "idle"
+    ],
+    [
+      "PAIR DATA VERIFY ACTIVATE FAULT FAULT DISCONNECT FACTORY",
+      "idle"
+    ],
+    [
+      "PAIR DATA VERIFY ACTIVATE DISCONNECT HEALTH POWER",
+      "active"
+    ],
+    [
+      "PAIR VERIFY ACTIVATE CANCEL",
+      "STATE"
+    ],
+    [
+      "BEGIN PAIR",
+      "STATE"
+    ],
+    [
+      "PAIR DATA DIGEST RESTORE",
+      "idle"
     ]
   ],
   "flash": [
@@ -93,5 +133,34 @@
       "bank": "B",
       "generation": 10
     }
+  ],
+  "pending": {
+    "target": "program",
+    "slot": 101,
+    "transferId": "a12",
+    "boardId": "testboard",
+    "generation": 9,
+    "digest": "6249da5c681dd8a542b8e38150a3026e02385d590a9dd94f4f83940fd856ee73",
+    "size": 1500,
+    "nextOffset": 1024,
+    "state": "paused"
+  },
+  "control": [
+    [
+      "5a4d01062a0000000000000000000000070000000100000000000000000000000200000029000000",
+      "966a88bd"
+    ],
+    [
+      "5a4d01072a0000000000000000000000070000000100000000000000000000005a4d01040200000000000000040000004d41444f37473d02",
+      "61db4e64"
+    ],
+    [
+      "5a4d01082a0000000000000000000000070000000100000000000000000000005a4d010f0200000004000000000000004a94aa34",
+      "0d2585aa"
+    ],
+    [
+      "5a4d01092a000000000000000000000007000000010000000000000000000000",
+      "e0ff514a"
+    ]
   ]
 }
