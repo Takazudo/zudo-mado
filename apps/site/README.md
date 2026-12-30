@@ -10,7 +10,7 @@
 
 ## 比較と検証
 
-`node tools/check.mjs W` で型、Launch、合成会員、解放待ち、オフライン、製品ビルドと F の画面を検証します。design/README.md の手順で参照版を 4398 に起動した場合は `W_COMPARE=1 node tools/check.mjs W` で追加比較します。ローカルの別版 Chromium による診断には W_DIAGNOSTIC_BROWSER を指定できます。CI はこの指定を無視します。画面と計測値は test-results/site に出力します。比較用画面や他プロジェクトの画像は配布しません。
+`node tools/check.mjs W` で型、Launch、合成会員、解放待ち、オフライン、製品ビルドと F の画面を検証します。design/README.md の手順で参照版を 4398 に起動した場合は `W_COMPARE=1 node tools/check.mjs W` で追加比較します。ローカルの別版 Chromium による診断には W_DIAGNOSTIC_BROWSER を指定できます。CI はこの指定を無視します。画面と計測値は test-results/site-rc に出力します。比較用画面や他プロジェクトの画像は配布しません。
 
 参照リビジョンは 32777a7549ee61333a80266d21dcbc0077e1e476 です。README、src/styles の ui-tokens.css、scopes.css、public.css、ui/index.ts、tests/consumers を参照し、F の design/tokens.css と design/fixture.mjs、fixture.css に合わせています。
 
@@ -22,3 +22,5 @@
 |ui/tree、dialog、motion|平坦なリンクに開閉ボタンは置かず、操作説明は同じスコープ内のネイティブダイアログ。動きを減らす設定では手動でコマ送り|
 
 実データ、独立レビュー、実機、公開環境の承認はこのチェックには含みません。
+
+4 画面幅 × 2 配色 × 2 入力条件ごとに、製品ビルドの未接続画面と別ポートでビルドした合成会員画面を検査します。合成データで登録・ログインの両方を操作し、再送後の戻り先、入力訂正、失敗後のフォーカス、復元、ログアウトを確認します。キャッシュ更新試験は同じオリジンで別ビルドを配信し、旧タブを閉じるまでの待機と、有効化後のオフライン起動を検証します。参照版との追加比較では 4 ページの見出し、本文の色と寸法、表示領域と Nested の操作部を照合します。

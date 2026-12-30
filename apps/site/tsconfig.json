@@ -7,5 +7,5 @@
     "target": "ESNext",
     "types": ["vite/client"]
   },
-  "include": ["*.ts", "../../packages/ui/*.ts"]
+  "include": ["*.ts", "../../packages/ui/*.ts", "../../tests/site/synthetic.ts"]
 }

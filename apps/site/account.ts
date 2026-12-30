@@ -33,6 +33,7 @@ export function account(
   const service = identity;
   let email = "",
     name = "",
+    origin: "login" | "register" = "login",
     challenge: Challenge;
   async function run<T>(task: () => Promise<T>, success: (result: T) => void) {
     if (signal.aborted || panel.ariaBusy === "true") return;
@@ -124,9 +125,18 @@ export function account(
       f.append(
         submit,
         button("コードを再送", () =>
-          run(() => service.request("resend", email, name, signal), pending),
+          run(
+            () =>
+              service.request(
+                "resend",
+                email,
+                origin === "register" ? name : "",
+                signal,
+              ),
+            pending,
+          ),
         ),
-        button("入力に戻る", () => form("login")),
+        button("入力に戻る", () => form(origin)),
       );
     } else {
       const address = field("メールアドレス", email, "email", "email");
@@ -140,7 +150,11 @@ export function account(
       f.onsubmit = (e) => {
         e.preventDefault();
         remember();
-        void run(() => service.request(mode, email, name, signal), pending);
+        origin = mode;
+        void run(
+          () => service.request(mode, email, register ? name : "", signal),
+          pending,
+        );
       };
       f.append(
         submit,

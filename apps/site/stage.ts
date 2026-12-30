@@ -1,4 +1,4 @@
-import { button, details, label } from "../../packages/ui/index";
+import { button, details, label, notice } from "../../packages/ui/index";
 
 export function stage(root: HTMLElement, signal: AbortSignal) {
   root.innerHTML = `<div class="stage">
@@ -13,7 +13,13 @@ export function stage(root: HTMLElement, signal: AbortSignal) {
  <div class="deck stack"><div class="row spread"><h2>波紋</h2><span>サイト内の光の操作体験　/　実機プログラム未選択</span></div>
  <div class="panel row spread" data-density="compact"></div>
  <div class="row spread"><span>16 DC 入力　·　MIDI TRS A IN/OUT　·　OUT L/R</span><div class="row"></div></div></div>`;
-  const ctx = root.querySelector("canvas")!.getContext("2d")!;
+  const canvas = root.querySelector("canvas")!;
+  let ctx: CanvasRenderingContext2D | null = null;
+  try {
+    ctx = canvas.getContext("2d");
+  } catch {
+    // Some environments throw instead of returning null.
+  }
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let playing = !motion.matches,
     time = 0,
@@ -22,6 +28,24 @@ export function stage(root: HTMLElement, signal: AbortSignal) {
   const values = [3, 5];
   // Two radial waves interfere on the physical pixel grid.
   function draw() {
+    if (ctx) {
+      try {
+        paint(ctx);
+        return;
+      } catch {
+        ctx = null;
+      }
+    }
+    playing = false;
+    cancelAnimationFrame(frame);
+    canvas.replaceWith(notice("この環境では光の見本を表示できません。"));
+    for (const control of root.querySelectorAll<HTMLButtonElement>(
+      "figcaption button, .deck .panel button",
+    ))
+      control.disabled = true;
+    label(toggle, "再生できません");
+  }
+  function paint(ctx: CanvasRenderingContext2D) {
     const image = ctx.createImageData(64, 32);
     for (let y = 0; y < 32; y++)
       for (let x = 0; x < 64; x++) {
@@ -51,7 +75,7 @@ export function stage(root: HTMLElement, signal: AbortSignal) {
       last = now;
       draw();
     }
-    frame = requestAnimationFrame(animate);
+    if (playing) frame = requestAnimationFrame(animate);
   }
   const toggle = button("", () => {
     if (motion.matches) {
@@ -63,6 +87,7 @@ export function stage(root: HTMLElement, signal: AbortSignal) {
     }
   });
   function sync() {
+    if (!ctx) return;
     cancelAnimationFrame(frame);
     label(
       toggle,
@@ -102,13 +127,14 @@ export function stage(root: HTMLElement, signal: AbortSignal) {
       turn("押して戻す", 0),
     );
     root.querySelector(".deck .panel")!.append(group);
-    change(0);
+    value.textContent = String(values[i] + 1).padStart(2, "0");
   }
   details(
     root.querySelector(".deck > .row:last-child > .row")!,
     "実機の操作",
     "エンコーダーⅠを回して選択し、押して決定します。Ⅱで調整し、長押しでシステムメニューを開きます。ここでの操作は実機に送信されません。",
   );
+  draw();
   sync();
   return () => cancelAnimationFrame(frame);
 }

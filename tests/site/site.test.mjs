@@ -13,7 +13,7 @@ import {
 import { bundle, serve } from "../../apps/site/build.mjs";
 import { fixture } from "../../design/serve.mjs";
 
-const output = "test-results/site";
+const output = "test-results/site-rc";
 async function metrics(page, ...selectors) {
   return page.evaluate(
     (selectors) =>
@@ -78,7 +78,7 @@ async function capture(page, name) {
     timeout: 30000,
   });
 }
-async function matrix(browser, site, comparison) {
+async function matrix(browser, site, comparison, membership) {
   for (const [width, height] of [
     [360, 800],
     [767, 900],
@@ -143,6 +143,13 @@ async function matrix(browser, site, comparison) {
           JSON.stringify({ styles, box, cta }),
         );
         if (process.env.W_COMPARE) {
+          const headings = {
+            "tokens/": "Design tokens",
+            "components/density/": "Density",
+            "components/": "コンポーネント",
+            "examples/": "プロダクトの作例",
+          };
+          const hosts = {};
           for (const path of [
             "tokens/",
             "components/density/",
@@ -150,12 +157,42 @@ async function matrix(browser, site, comparison) {
             "examples/",
             "components/preview/?slug=density&variant=Nested",
           ]) {
-            await ref.goto("http://127.0.0.1:4398/" + path);
+            const response = await ref.goto("http://127.0.0.1:4398/" + path);
+            assert.equal(response.status(), 200);
+            if (Object.hasOwn(headings, path)) {
+              await ref.evaluate(() => document.fonts.ready);
+              const [body, heading] = await metrics(ref, "body", "main h1");
+              assert.deepEqual(body.slice(0, 2), styles[0].slice(0, 2));
+              assert.equal(body[3], path === "examples/" ? "14px" : "16px");
+              assert.equal(heading[1], styles[0][1]);
+              assert(parseFloat(heading[3]) > parseFloat(body[3]));
+              const title = ref.locator("main h1").first();
+              assert.equal((await title.innerText()).trim(), headings[path]);
+              const h = await title.boundingBox(),
+                m = await ref.locator("main").first().boundingBox();
+              assert(h.height >= parseFloat(heading[3]) && h.width > 0);
+              assert(
+                m.x >= 0 &&
+                  m.x + m.width <= width + 0.5 &&
+                  h.x >= m.x &&
+                  h.x + h.width <= m.x + m.width + 0.5,
+              );
+              assert(
+                await ref.evaluate(
+                  () => document.documentElement.scrollWidth <= innerWidth,
+                ),
+              );
+              hosts[path] = { body, heading, h, m };
+            }
             await capture(
               ref,
               name + "-" + path.split("?")[0].replaceAll("/", "-"),
             );
           }
+          writeFileSync(
+            output + "/" + name + "-reference.json",
+            JSON.stringify(hosts),
+          );
           const [compact, standard, prose, panel] = await metrics(
             ref,
             ".zui-action",
@@ -213,6 +250,8 @@ async function matrix(browser, site, comparison) {
               (path.includes("?") ? "-detail" : ""),
           );
         }
+        await accountFlow(page, membership, name, hasTouch, styles);
+        console.log("W account and routes", name);
         await page.locator("select").selectOption("dark");
         await page.reload();
         assert.equal(
@@ -222,6 +261,101 @@ async function matrix(browser, site, comparison) {
         await context.close();
       }
 }
+async function accountFlow(page, site, name, touch, styles) {
+  await page.goto(site + "/account");
+  const click = async (text) => {
+    const button = page.getByText(text, { exact: true });
+    if (touch) await button.tap();
+    else {
+      await button.focus();
+      await page.keyboard.press("Enter");
+    }
+  };
+  const address = page.getByLabel("メールアドレス");
+  const display = page.getByLabel("表示名");
+  const code = page.getByLabel("メールの確認コード");
+  const state = async (step, field) => {
+    await field.waitFor();
+    assert(await field.evaluate((e) => document.activeElement === e), step);
+    await bounds(page, touch);
+    await capture(page, name + "-" + step);
+  };
+  const expected = [];
+  async function request(mode, email, displayName) {
+    await click(
+      {
+        register: "登録コードを送信",
+        login: "ログインコードを送信",
+        resend: "コードを再送",
+      }[mode],
+    );
+    await code.waitFor();
+    expected.push({ mode, email, name: displayName });
+    assert.deepEqual(await page.evaluate(() => window.calls), expected);
+    assert.equal(await code.inputValue(), "");
+    assert(await code.evaluate((e) => document.activeElement === e));
+  }
+  await state("visitor", address);
+  assert.deepEqual((await metrics(page, "html"))[0], styles[0]);
+  const input = await address.evaluate((e) => {
+    const c = getComputedStyle(e);
+    return {
+      border: c.borderColor,
+      background: c.backgroundColor,
+      height: e.getBoundingClientRect().height,
+    };
+  });
+  assert(contrast(input.border, input.background) >= 3);
+  assert.equal(input.height, touch ? 44 : 36);
+  for (const mode of ["register", "login"]) {
+    const register = mode === "register";
+    if (register) await click("新規登録");
+    await address.fill("incomplete");
+    await click(register ? "登録コードを送信" : "ログインコードを送信");
+    assert.equal(
+      await page.evaluate(() => window.calls.length),
+      expected.length,
+    );
+    assert(
+      await address.evaluate(
+        (e) => e.validity.typeMismatch && document.activeElement === e,
+      ),
+    );
+    await address.fill("first@example.test");
+    if (register) await display.fill("登録前");
+    await state(mode, register ? display : address);
+    await request(mode, "first@example.test", register ? "登録前" : "");
+    await code.fill("999999");
+    await request("resend", "first@example.test", register ? "登録前" : "");
+    await click("入力に戻る");
+    await state(mode + "-back", address);
+    assert.equal(await address.inputValue(), "first@example.test");
+    assert.equal(await display.count(), register ? 1 : 0);
+    if (register) {
+      assert.equal(await display.inputValue(), "登録前");
+      await display.fill("テスト会員");
+    }
+    await address.fill("member@example.test");
+    await request(mode, "member@example.test", register ? "テスト会員" : "");
+    await state(mode + "-pending", code);
+    await code.fill("999999");
+    await click("確認する");
+    await page.locator("[role=alert]").waitFor();
+    assert.equal(await code.inputValue(), "999999");
+    await state(mode + "-error", code);
+    await code.fill("123456");
+    await click("確認する");
+    const logout = page.getByText("ログアウト", { exact: true });
+    await state(mode + "-member", logout);
+    await click("スタジオ");
+    await page.getByText("テスト用スタジオ").waitFor();
+    await page.goBack();
+    await page.getByText("確認済み").waitFor();
+    await click("ログアウト");
+    await state(mode + "-logout", address);
+    assert.equal(await address.inputValue(), "");
+  }
+}
 async function synthetic(browser, site) {
   const page = await browser.newPage({
     locale: "ja",
@@ -229,29 +363,7 @@ async function synthetic(browser, site) {
     hasTouch: true,
     serviceWorkers: "block",
   });
-  page.setDefaultTimeout(15000);
-  await page.goto(site + "/account");
   const click = (text) => page.getByText(text, { exact: true }).tap();
-  await click("新規登録");
-  await page.getByLabel("メールアドレス").fill("member@example.test");
-  await page.getByLabel("表示名").fill("テスト会員");
-  await click("登録コードを送信");
-  await click("コードを再送");
-  const code = page.getByLabel("メールの確認コード");
-  await code.fill("999999");
-  await click("確認する");
-  await page.locator("[role=alert]").waitFor();
-  assert.equal(await code.inputValue(), "999999");
-  await bounds(page, true);
-  await capture(page, "recover");
-  await code.fill("123456");
-  await click("確認する");
-  await click("スタジオ");
-  await page.getByText("テスト用スタジオ").waitFor();
-  await page.goBack();
-  await page.getByText("確認済み").waitFor();
-  await click("ログアウト");
-  await page.getByText("新規登録").waitFor();
   await page.goto(site + "/studio?id=001&v=1.0.0");
   await page.locator("[role=alert]").waitFor();
   await click("再試行");
@@ -357,18 +469,116 @@ async function setup(t) {
       : process.env.W_DIAGNOSTIC_BROWSER,
   });
   t.after(() => browser.close());
+  console.log("W Chromium", browser.version());
   return { browser, site, dir };
 }
-test("isolated adapters and offline shell", async (t) => {
+async function syntheticBuild(dir) {
+  await bundle(dir, [
+    {
+      name: "synthetic-only",
+      transform(code, id) {
+        if (id.endsWith("/apps/site/entry.ts"))
+          return 'import "../../tests/site/synthetic.ts"';
+      },
+    },
+  ]);
+}
+test("home survives missing, throwing or failing 2D canvas", async (t) => {
+  const { browser, site } = await setup(t);
+  for (const failure of ["null", "throw", "draw"]) {
+    const page = await browser.newPage({
+      locale: "ja",
+      viewport: { width: 360, height: 800 },
+      serviceWorkers: "block",
+      hasTouch: true,
+    });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript((failure) => {
+      if (failure === "draw")
+        CanvasRenderingContext2D.prototype.putImageData = () => {
+          throw Error("paint");
+        };
+      else
+        HTMLCanvasElement.prototype.getContext = () => {
+          if (failure === "throw") throw Error("blocked");
+          return null;
+        };
+    }, failure);
+    await page.goto(site);
+    await page.locator("figure [role=status]").waitFor();
+    assert.match(
+      await page.locator("figure [role=status]").textContent(),
+      /表示できません/,
+    );
+    assert.equal(await page.locator("button:disabled").count(), 7);
+    assert.equal(await page.locator("canvas,[role=alert]").count(), 0);
+    assert(await page.getByText("光を奏でる。").isVisible());
+    assert(await page.getByText("作品を探す").isVisible());
+    await bounds(page, true);
+    await capture(page, "unsupported-" + failure);
+    await page.getByText("実機の操作", { exact: true }).tap();
+    await page.locator("dialog[open]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByText("スタジオを開く").tap();
+    await page.getByText("このページは現在利用できません。").waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+test("new build waits for the old tab, activates and restarts offline", async (t) => {
   const { browser, site, dir } = await setup(t);
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   await page.goto(site);
   await page.waitForFunction(() => navigator.serviceWorker.controller);
-  await page.context().setOffline(true);
-  await page.reload();
-  await page.locator("canvas").waitFor();
+  const previous = await page.evaluate(async () => {
+    await caches.open("another-app");
+    return (await caches.keys()).find((key) => key.startsWith("mado-shell-"));
+  });
+  assert(previous);
+  const worker = readFileSync(dir + "/sw.js", "utf8");
+  await bundle(dir, [
+    {
+      name: "second-build",
+      transformIndexHtml: (html) => html.replace("<title>", "<title>更新済み "),
+    },
+  ]);
+  assert.notEqual(readFileSync(dir + "/sw.js", "utf8"), worker);
+  const next = context.waitForEvent("serviceworker");
+  await page.evaluate(async () => {
+    await (await navigator.serviceWorker.ready).update();
+  });
+  const candidate = await next;
+  await page.waitForFunction(
+    async () =>
+      (await navigator.serviceWorker.ready).waiting?.state === "installed",
+  );
+  assert(!(await page.title()).includes("更新済み"));
+  assert((await page.evaluate(() => caches.keys())).includes(previous));
+  await page.close();
+  await candidate.evaluate(async (previous) => {
+    const deadline = Date.now() + 15000;
+    while (
+      (await caches.keys()).includes(previous) ||
+      self.registration.active?.state !== "activated"
+    ) {
+      if (Date.now() > deadline) throw Error("activation timeout");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }, previous);
+  await context.setOffline(true);
+  const restart = await context.newPage();
+  const response = await restart.goto(site);
+  assert(response.fromServiceWorker());
+  assert.match(await restart.title(), /^更新済み/);
+  await restart.locator("canvas").waitFor();
+  const keys = await restart.evaluate(() => caches.keys());
+  assert(keys.includes("another-app"));
+  assert(!keys.includes(previous));
+  assert.equal(keys.filter((k) => k.startsWith("mado-shell-")).length, 1);
   assert(
-    await page.evaluate(
+    await restart.evaluate(
       async () =>
         !(
           await Promise.all(
@@ -379,44 +589,22 @@ test("isolated adapters and offline shell", async (t) => {
         ).some(Boolean),
     ),
   );
-  await page.context().setOffline(false);
-  const stale = await page.evaluate(async () => {
-    await caches.open("mado-shell-obsolete");
-    await caches.open("another-app");
-    return caches.keys();
-  });
-  assert(stale.includes("mado-shell-obsolete"));
-  const worker = readFileSync(dir + "/sw.js", "utf8");
-  await page.evaluate(async () => {
-    const reg = await navigator.serviceWorker.ready;
-    await reg.unregister();
-  });
-  await page.goto(site);
-  await page.waitForFunction(
-    async () => !(await caches.keys()).includes("mado-shell-obsolete"),
-  );
-  assert((await page.evaluate(() => caches.keys())).includes("another-app"));
-  await page.close();
-  await bundle(dir, [
-    {
-      name: "synthetic-only",
-      transform(code, id) {
-        if (id.endsWith("/apps/site/entry.ts"))
-          return 'import "../../tests/site/synthetic.ts"';
-      },
-    },
-  ]);
-  assert.notEqual(readFileSync(dir + "/sw.js", "utf8"), worker);
-  await synthetic(browser, site);
+  await context.close();
 });
-
-test("production build and comparison matrix", async (t) => {
-  const { browser, site } = await setup(t);
+test("isolated adapters and comparison matrix", async (t) => {
+  const { browser, site, dir } = await setup(t);
+  const second = dir + "/synthetic";
+  await syntheticBuild(second);
+  const server = await serve(second);
+  t.after(() => server.close());
+  const membership = "http://127.0.0.1:" + server.address().port;
+  await synthetic(browser, membership);
   const f = await fixture();
   t.after(() => f.httpServer.close());
   await matrix(
     browser,
     site,
     "http://127.0.0.1:" + f.httpServer.address().port + "/__fixture/",
+    membership,
   );
 });

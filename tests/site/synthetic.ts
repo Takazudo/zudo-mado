@@ -8,14 +8,17 @@ const session = {
   moderator: false,
   expiresAt: "2099-01-01T00:00:00Z",
 };
-const identity = {
+const calls: { mode: string; email: string; name: string }[] = [];
+const identity: import("../../apps/site/account").Identity = {
   async restore() {
     return member ? session : null;
   },
-  async request() {
-    return { challengeId: "ci", expiresAt: session.expiresAt };
+  async request(mode, email, name) {
+    calls.push({ mode, email, name });
+    return { challengeId: String(calls.length), expiresAt: session.expiresAt };
   },
-  async verify(_, code) {
+  async verify(id, code) {
+    if (id !== String(calls.length)) throw Error();
     if (code !== "123456") throw Error();
     member = true;
     return session;
@@ -33,4 +36,4 @@ start(
   },
   identity,
 );
-Object.assign(window, { router, installQueue });
+Object.assign(window, { router, installQueue, calls });
