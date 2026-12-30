@@ -1,6 +1,6 @@
 #include "internal.hpp"
 namespace mado {
-static void fft(int i, float x) {
+void fft(int i, float x) {
   auto &n = plan.nodes[i];
   // All features of the same signal share one transform and prior frame.
   int owner = plan.transform[i];
@@ -10,7 +10,7 @@ static void fft(int i, float x) {
   if (owner != i) {
     z[1] = out(owner)[1];
     if (z[1])
-      z[0] = s.history[feature];
+      z[0] = safe(s.history[feature]);
     return;
   }
   float *f = rt.arena + arenaWords - (n.offset + 1) * 2 * fieldWords;
@@ -21,23 +21,28 @@ static void fft(int i, float x) {
   float *data = f, *r = f + 1024, *im = f + 2048, *prior = f + 3072;
   z[1] = 0;
   if (s.filled >= 512) {
+    // A real 1024-point DFT needs only one 512-point complex FFT.
+    // Use the real component for even samples and imaginary for odd.
     if (phase < 64) {
       unsigned start = pos - phase;
-      for (unsigned k = phase * 16; k < phase * 16 + 16; ++k) {
+      for (unsigned k = phase * 16; k < phase * 16 + 16; k += 2) {
         int j = reverse10[k];
-        r[j] = !s.started && k < 512 ? 0 : data[(start + k) & 1023] * hann[k];
-        im[j] = 0;
+        if (!s.started && k < 512) {
+          r[j] = im[j] = 0;
+        } else {
+          unsigned p = (start + k) & 1023;
+          r[j] = data[p] * hann[k];
+          im[j] = data[p + 1] * hann[k + 1];
+        }
       }
       if (!phase) {
         memset(s.history, 0, 17 * sizeof(float));
         s.a = s.b = 0;
       }
-    } else if (phase < 384) {
-      unsigned stage = (phase - 64) >> 5, half = 1u << stage;
-      unsigned first = (phase & 31) * 16;
-      for (unsigned k = first; k < first + 16; ++k) {
-        unsigned j = k & (half - 1), a = 2 * k - j, b = a + half;
-        unsigned t = j << (10 - stage);
+    } else if (phase < 352) {
+      auto work = butterflies + (phase - 64) * 8;
+      for (int j = 0; j < 8; ++j) {
+        auto [a, b, t] = work[j];
         float cs = wave[t + 512], sn = -wave[t];
         float u = r[b] * cs - im[b] * sn, v = r[b] * sn + im[b] * cs;
         r[b] = r[a] - u;
@@ -46,19 +51,37 @@ static void fft(int i, float x) {
         im[a] += v;
       }
     } else {
-      int first = (phase - 384) * 4;
-      for (int k = first ? first : 1; k < first + 4; ++k) {
-        float mag = sqrtf(r[k] * r[k] + im[k] * im[k]) / 256;
-        s.a += mag;
-        s.b += mag * k;
+      // Split the conjugate pair and apply the final real-FFT twiddle.
+      // 512 bins over 160 samples, at most four per sample.
+      int first = (phase - 352) * 16 / 5;
+      int end = (phase - 351) * 16 / 5;
+      unsigned mask = plan.features[i];
+      for (int k = first ? first : 1; k < end; ++k) {
         int band = k < 4 ? 0 : 30 - __builtin_clz(unsigned(k));
-        s.history[band] += mag;
-        s.history[band + 8] += fmaxf(0, mag - (s.started ? prior[k] : 0));
-        prior[k] = mag;
+        unsigned selected = mask >> band;
+        if (!(mask & 65536) && !(selected & 257))
+          continue;
+        float cs = wave[2 * k + 512], sn = wave[2 * k];
+        float a = r[k], b = r[512 - k], c = im[k], d = im[512 - k];
+        float re = a + b + cs * (c + d) - sn * (a - b);
+        float imag = c - d - sn * (c + d) - cs * (a - b);
+        float mag = sqrtf(re * re + imag * imag) / 512;
+        if (mask & 65536) {
+          s.a += mag;
+          s.b += mag * k;
+        }
+        if (selected & 1)
+          s.history[band] += mag;
+        if (selected & 256) {
+          float rise = mag - (s.started ? prior[k] : 0);
+          if (rise > 0)
+            s.history[band + 8] += rise;
+          prior[k] = mag;
+        }
       }
       if (phase == 511) {
         s.history[16] = s.a ? s.b * 46.875f / s.a : 0;
-        z[0] = s.history[feature];
+        z[0] = safe(s.history[feature]);
         z[1] = 1;
         s.started = true;
       }
@@ -292,9 +315,6 @@ void dsp(int i) {
   case op_signal:
     y = m ? y + (a - y) / 16 : a;
     break;
-  case op_gain:
-    y = a * (m ? sqrtf(clamp(b)) : b);
-    break;
   case op_combine:
     y = !m ? a + b : m == 1 ? a * b : a - b;
     break;
@@ -372,9 +392,6 @@ void dsp(int i) {
     break;
   case op_analyse:
     analyse(i, a, b);
-    break;
-  case op_fft:
-    fft(i, a);
     break;
   case op_dynamics: {
     float t = clamp(b), level = fabsf(a),

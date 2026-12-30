@@ -2,7 +2,7 @@
 import struct
 import sys
 from elftools.elf.elffile import ELFFile
-from unicorn import UC_HOOK_BLOCK, Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS
+from unicorn import UC_HOOK_BLOCK, UC_HOOK_CODE, Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS
 from unicorn.arm_const import (
     UC_CPU_ARM_CORTEX_M7, UC_ARM_REG_C1_C0_2, UC_ARM_REG_FPEXC,
     UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_PC
@@ -31,16 +31,6 @@ def call(function, arg=0):
     return cpu.reg_read(UC_ARM_REG_R0)
 
 
-source = sys.stdin.buffer
-dest = sys.stdout.buffer
-size, = struct.unpack("<I", source.read(4))
-program, meta, block, result, usage = [call("zm_address", k) for k in range(5)]
-cpu.mem_write(meta, source.read(400))
-cpu.mem_write(program, source.read(size))
-if call("zm_load", size):
-    raise RuntimeError("load failed")
-dest.write(cpu.mem_read(meta, 400))
-dest.write(cpu.mem_read(usage, 16))
 # Count Thumb instructions in translated blocks, including predicated slots.
 # This is an instruction budget check, not a cycle-accurate hardware model.
 sizes = {}
@@ -61,19 +51,47 @@ def count_block(cpu, pc, size, _):
     instructions += sizes[key]
 
 
+def count_code(cpu, pc, size, _):
+    global executed
+    executed += 1
+
+
+# Unicorn instruments blocks when translating them. Register before even
+# zm_address, because load and audio reuse e.g. the same memcpy code.
+instructions = executed = 0
+crosscheck = "--crosscheck" in sys.argv
 if profile:
     cpu.hook_add(UC_HOOK_BLOCK, count_block)
+if crosscheck:
+    selected = int(sys.argv[sys.argv.index("--crosscheck") + 1])
+source = sys.stdin.buffer
+dest = sys.stdout.buffer
+size, = struct.unpack("<I", source.read(4))
+program, meta, block, result, usage = [call("zm_address", k) for k in range(5)]
+cpu.mem_write(meta, source.read(400))
+cpu.mem_write(program, source.read(size))
+if call("zm_load", size):
+    raise RuntimeError("load failed")
+dest.write(cpu.mem_read(meta, 400))
+dest.write(cpu.mem_read(usage, 16))
 while data := source.read(1136):
     if len(data) != 1136:
         raise RuntimeError("short input")
     cpu.mem_write(block, data)
-    instructions = 0
+    if crosscheck and len(counts) == selected:
+        # This independent run counts individual instructions only for
+        # the peak slice. Discard every translation created in the warmup.
+        cpu.hook_add(UC_HOOK_CODE, count_code)
+        cpu.ctl_flush_tb()
+    instructions = executed = 0
     if status := call("zm_step"):
         sys.exit(status)
-    counts.append(instructions)
+    counts.append(executed if crosscheck else instructions)
+    if crosscheck and len(counts) == selected + 1:
+        break
     output = cpu.mem_read(result, 632)
     dest.write(output)
     if output[608]:
         dest.write(cpu.mem_read(call("zm_front"), 4096))
-if profile:
+if profile or crosscheck:
     print(*counts, file=sys.stderr)

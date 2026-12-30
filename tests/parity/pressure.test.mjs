@@ -1,0 +1,317 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import {
+  builder,
+  compile,
+  descriptor,
+  budget,
+  createEngine,
+  errors,
+} from "../../sdk/index.mjs";
+import { example } from "../../sdk/example.mjs";
+import { parity, encode } from "../../sdk/harness.mjs";
+import { fixture } from "./operators.mjs";
+const emulate = process.env.MADO_M7_TRACE === "1";
+const dir = process.env.MADO_BUILD_DIR;
+
+function rack() {
+  const { add, graph } = builder({ ...example().meta, capabilities: 255 });
+  const [c, e] = add("cv");
+  const [a, b] = add("stereo");
+  add("out", 0, [a, b]);
+  const [r] = add("color", 0, [c, c, c]);
+  const [v] = add("raster", 0, [c, c, r]);
+  add("display", 0, [v]);
+  return { add, graph, c, e, a, b };
+}
+
+async function measure(graph, trace, peakIndex = -1) {
+  const bytes = await compile(graph);
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(bytes.length);
+  const wire = encode({
+    ...trace,
+    controls: Array.from({ length: trace.samples / 16 }, (_, i) => ({
+      at: i * 16,
+      skip: true,
+    })),
+  });
+  const run = spawnSync(
+    "python3",
+    [
+      "tests/parity/arm.py",
+      dir + "/m7.elf",
+      ...(peakIndex >= 0 ? ["--crosscheck", String(peakIndex)] : ["--profile"]),
+    ],
+    {
+      input: Buffer.concat([len, descriptor(graph.meta), bytes, wire]),
+    },
+  );
+  assert.equal(run.status, 0, run.stderr.toString());
+  const counts = run.stderr.toString().trim().split(/\s+/).map(Number);
+  assert.equal(
+    counts.length,
+    peakIndex >= 0 ? peakIndex + 1 : trace.samples / 16,
+  );
+  return counts;
+}
+
+for (const kind of ["cells", "voronoi", "distinct", "independent", "timers"]) {
+  test("M7 slice pressure " + kind, async () => {
+    const { add, graph: base, c, e, a, b } = rack();
+    let graph = base;
+    const t = { samples: 32, changes: [{ at: 0, stereo: [0.3, -0.1] }] };
+    if (kind === "cells" || kind === "voronoi") {
+      if (kind === "cells") {
+        for (let i = 0; i < 31; i++) add("field", i % 5, [e, c, c]);
+        t.samples = 1632;
+      } else {
+        const monitor = example();
+        const gate = monitor.nodes.findIndex((n) => n.op === "cv");
+        for (let j = 0; j < 28; j++)
+          monitor.nodes.push({
+            op: "field",
+            mode: 2,
+            value: 0,
+            inputs: [
+              { node: gate, port: 1 },
+              { node: gate, port: 0 },
+              { node: gate, port: 0 },
+            ],
+          });
+        graph = monitor;
+      }
+    } else if (kind === "distinct" || kind === "independent") {
+      // 15 distinct source ports. Exercise both a gain chain and
+      // independent seeded streams with a full-spectrum centroid each.
+      let signal = a;
+      for (let i = 0; i < 15; i++) {
+        const level =
+          kind === "distinct"
+            ? i < 10
+              ? add("const", 0, [], (i + 1) / 16)[0]
+              : { node: 6, port: 0 }
+            : null;
+        const [source] =
+          kind === "independent"
+            ? add("noise", 1, [e])
+            : add("gain", 0, [i < 10 ? (i % 2 ? a : b) : signal, level]);
+        signal = source;
+        const [probe] = add(
+          "fft",
+          kind === "independent" ? 2 : i % 3,
+          [source],
+          i % 8,
+        );
+        if (kind === "independent" && i < 10) add("math", "mul", [probe, c]);
+        t.probe = probe.node;
+      }
+      assert.equal(graph.nodes.length, 46);
+      assert.equal(budget(graph).cost, 511);
+      t.samples = 1552;
+    } else {
+      const [delay] = add("const", 0, [], 512);
+      for (let i = 0; i < 16; i++)
+        t.probe = add("schedule", 0, [e, delay, c])[0].node;
+      t.samples = 768;
+      t.changes = Array.from({ length: 16 }, (_, i) => [
+        { at: i * 16, cv: { A: 3000 } },
+        { at: i * 16 + 1, cv: { A: 0 } },
+      ]).flat();
+    }
+    const host = await parity(graph, t);
+    if (kind === "timers") assert.equal(host.summary.usage.actions, 16);
+    if (kind === "distinct" || kind === "independent") {
+      assert.equal(host.probes[95][1], 1);
+      assert.ok(host.probes[95][0] > 0);
+    }
+    if (!emulate) return;
+    const arm = await parity(graph, t, { arm: true });
+    assert.deepEqual(arm.summary.pixels, host.summary.pixels);
+    const counts = await measure(graph, t);
+    const peak = Math.max(...counts);
+    console.log(
+      kind,
+      "peak",
+      peak,
+      "at",
+      16 * counts.indexOf(peak),
+      "first",
+      counts[0],
+      "sample240",
+      counts[15],
+      "sample592",
+      counts[37],
+    );
+    const executed = (await measure(graph, t, counts.indexOf(peak))).at(-1);
+    console.log(kind, "per-instruction cross-check", executed);
+    assert.ok(executed > 0 && executed <= peak && executed >= peak * 0.9);
+    assert.ok(peak <= 160000);
+  });
+}
+
+test("two ticks at one timestamp cross the beat and retain phase", async () => {
+  const { graph, trace } = fixture("transport");
+  const events = [
+    { at: 0, type: 12 },
+    ...Array.from({ length: 23 }, (_, i) => ({ at: i + 1, type: 11 })),
+    { at: 31, type: 11 },
+    { at: 31, type: 11 },
+  ];
+  for (const arm of emulate ? [false, true] : [false]) {
+    const result = await parity(
+      graph,
+      { samples: 48, events, probe: trace.probe },
+      { arm },
+    );
+    assert.deepEqual(
+      result.probes.map((z) => [z[0], Math.round(z[1] * 24)]),
+      [
+        [0, 15],
+        [1, 1],
+        [0, 1],
+      ],
+    );
+    const monitor = example();
+    const probe = monitor.nodes.findIndex(
+      (n) => n.op === "hold" && n.mode === 3,
+    );
+    assert.ok(probe >= 0);
+    const marker = await parity(
+      monitor,
+      { samples: 48, events, probe },
+      { arm },
+    );
+    assert.deepEqual(
+      marker.probes.map((z) => z[0]),
+      [0, 1, 1],
+    );
+  }
+});
+
+test("transport distinguishes stopped ticks and a complete same-offset beat", async () => {
+  const { graph, trace } = fixture("transport");
+  const ticks = (at, n) => Array.from({ length: n }, () => ({ at, type: 11 }));
+  const events = [
+    ...ticks(15, 1),
+    { at: 15, type: 12 },
+    ...ticks(31, 25),
+    ...ticks(47, 22),
+    ...ticks(63, 1),
+  ];
+  for (const arm of emulate ? [false, true] : [false]) {
+    const result = await parity(
+      graph,
+      { samples: 64, events, probe: trace.probe },
+      { arm },
+    );
+    assert.deepEqual(
+      result.probes.map((z) => [z[0], Math.round(z[1] * 24)]),
+      [
+        [0, 0],
+        [1, 1],
+        [0, 23],
+        [1, 0],
+      ],
+    );
+  }
+});
+
+test("timer pool admits 256, drains repeats in deadline order and recovers on overflow", async () => {
+  const { graph, add, c, e } = rack();
+  const [delay] = add("const", 0, [], 527);
+  let probe;
+  for (let i = 0; i < 16; i++)
+    probe = add("schedule", 0, [e, delay, c])[0].node;
+  const changes = Array.from({ length: 17 }, (_, i) => [
+    { at: i * 16, cv: { A: 3000 } },
+    { at: i * 16 + 1, cv: { A: 0 } },
+  ]).flat();
+  const t = { samples: 784, changes: changes.slice(0, -2), probe };
+  for (const arm of emulate ? [false, true] : [false]) {
+    const result = await parity(graph, t, { arm });
+    assert.deepEqual(
+      result.probes.flatMap(([x], i) => (x ? [i] : [])),
+      Array.from({ length: 16 }, (_, i) => 32 + i),
+    );
+  }
+  await assert.rejects(parity(graph, { ...t, changes }), /QUEUE/);
+  const engine = await createEngine(
+    readFileSync(dir + "/core.wasm"),
+    await compile(graph),
+  );
+  const input = encode({
+    ...t,
+    changes: [...changes, { at: 288, cv: { A: 2500 } }],
+    samples: 816,
+  });
+  for (let i = 0; i < 51; i++) {
+    engine.input.set(input.subarray(i * 1136, (i + 1) * 1136));
+    assert.equal(engine.step(), i === 16 ? errors.indexOf("QUEUE") : 0);
+    assert.equal(Buffer.from(engine.output).readFloatLE(616), i === 50 ? 1 : 0);
+  }
+  // A later input with an earlier deadline must become the root.
+  const repeat = rack();
+  const [n] = repeat.add("const", 0, [], 2);
+  const [edge] = repeat.add("schedule", "repeat", [repeat.e, repeat.c, n]);
+  const [count] = repeat.add("hold", "count", [
+    repeat.add("const", 0, [], 100)[0],
+    edge,
+  ]);
+  const seq = {
+    samples: 160,
+    probe: count.node,
+    changes: [
+      { at: 0, cv: { A: 64 } },
+      { at: 2, cv: { A: 16 } },
+    ],
+    events: [
+      { at: 0, type: 1 },
+      { at: 2, type: 1 },
+    ],
+  };
+  for (const arm of emulate ? [false, true] : [false]) {
+    const result = await parity(repeat.graph, seq, { arm });
+    assert.deepEqual(
+      result.probes.map((z) => z[0]),
+      [2, 3, 4, 4, 5, 5, 5, 5, 6, 6],
+    );
+  }
+});
+
+test("packed real FFT matches direct DFT for mixed even/odd input", async () => {
+  const { graph, trace } = fixture("fft");
+  const changes = Array.from({ length: 1024 }, (_, at) => ({
+    at,
+    stereo: [
+      Math.fround(
+        0.45 * Math.cos((2 * Math.PI * 11.3 * at) / 1024) +
+          0.15 * Math.sin((2 * Math.PI * 293 * at) / 1024),
+      ),
+      0,
+    ],
+  }));
+  let band = 0;
+  for (let bin = 8; bin < 16; bin++) {
+    let re = 0,
+      im = 0;
+    for (const { at, stereo } of changes) {
+      const x = stereo[0] * (0.5 - 0.5 * Math.cos((2 * Math.PI * at) / 1023));
+      re += x * Math.cos((2 * Math.PI * bin * at) / 1024);
+      im -= x * Math.sin((2 * Math.PI * bin * at) / 1024);
+    }
+    band += Math.hypot(re, im) / 256;
+  }
+  for (const arm of emulate ? [false, true] : [false]) {
+    const result = await parity(
+      graph,
+      { samples: 1536, changes, probe: trace.probe },
+      { arm },
+    );
+    const [measured, ready] = result.probes.at(-1);
+    assert.equal(ready, 1);
+    assert.ok(Math.abs(measured - band) <= 0.00002 * (1 + band));
+  }
+});

@@ -1,5 +1,33 @@
 #include "internal.hpp"
 namespace mado {
+// A schedule sees only its own deadline heap. Each insertion/removal
+// travels at most eight levels and ties retain creation order.
+static bool earlier(uint8_t a, uint8_t b) {
+  auto &x = rt.timers[a], &y = rt.timers[b];
+  return x.due < y.due || (x.due == y.due && x.ordinal < y.ordinal);
+}
+static void pushTimer(uint8_t *heap, uint32_t &size, uint8_t id) {
+  unsigned j = size++;
+  while (j && earlier(id, heap[(j - 1) / 2])) {
+    heap[j] = heap[(j - 1) / 2];
+    j = (j - 1) / 2;
+  }
+  heap[j] = id;
+}
+static void popTimer(uint8_t *heap, uint32_t &size) {
+  uint8_t last = heap[--size];
+  unsigned j = 0;
+  while (2 * j + 1 < size) {
+    unsigned k = 2 * j + 1;
+    if (k + 1 < size && earlier(heap[k + 1], heap[k]))
+      ++k;
+    if (!earlier(heap[k], last))
+      break;
+    heap[j] = heap[k];
+    j = k;
+  }
+  heap[j] = last;
+}
 static void schedule(int i, float a, float b, float c) {
   auto &s = rt.st[i];
   int m = plan.nodes[i].mode;
@@ -10,17 +38,20 @@ static void schedule(int i, float a, float b, float c) {
       z = a;
     return;
   }
-  for (int j = rt.pending - 1; j >= 0; j--) {
-    auto &t = rt.timers[j];
-    if (t.node != i || t.due > rt.now)
-      continue;
+  auto heap = rt.heap[i];
+  // Every iteration spends one of the slice's 64 actions or exits.
+  while (s.filled && rt.timers[heap[0]].due <= rt.now) {
     if (!action())
       return;
+    uint8_t id = heap[0];
+    auto &t = rt.timers[id];
+    popTimer(heap, s.filled);
     z = t.event;
-    if (--t.remaining)
+    if (--t.remaining) {
       t.due += t.spacing;
-    else
-      rt.timers[j] = rt.timers[--rt.pending];
+      pushTimer(heap, s.filled, id);
+    } else
+      rt.freeTimers[--rt.pending] = id;
   }
   if (a <= 0)
     return;
@@ -32,8 +63,10 @@ static void schedule(int i, float a, float b, float c) {
   int spacing = int(clamp(b, 1, 48000 / count));
   if (m)
     z = a;
-  rt.timers[rt.pending++] = {rt.now + spacing, i, count, spacing,
-                             m == 1 ? -1.f : a};
+  uint8_t id = rt.freeTimers[rt.pending++];
+  rt.timers[id] = {rt.now + spacing, rt.nextTimer++, count, spacing,
+                   m == 1 ? -1.f : a};
+  pushTimer(heap, s.filled, id);
 }
 static void clock(int i, float a, float b, float c) {
   auto &s = rt.st[i];
@@ -237,18 +270,6 @@ void controls(int i) {
     }
     break;
   }
-  case op_noise:
-    if (a > 0) {
-      s.rng = seedFor(plan.meta.seed, i);
-      s.a = 0;
-    }
-    z[1] = random01(s.rng);
-    y = z[1] * 2 - 1;
-    if (m == 1)
-      y = s.a = .94f * s.a + .24f * y;
-    if (m == 2)
-      y = z[1];
-    break;
   case op_schedule:
     schedule(i, a, b, c);
     break;

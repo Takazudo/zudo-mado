@@ -110,6 +110,8 @@ Error loadVerified(const uint8_t *file, size_t len, const Metadata &meta,
     if (d > 4096)
       return BUDGET;
     draws[i] = d;
+    if (n.op == op_raster && n.mode >= 2)
+      p.gridSnapshot[n.ref[0] / 3] = true;
     if (n.op == op_fft) {
       p.transform[i] = i;
       for (int k = 0; k < i; ++k)
@@ -119,6 +121,8 @@ Error loadVerified(const uint8_t *file, size_t len, const Metadata &meta,
         }
       if (p.transform[i] == i)
         n.offset = spectra++;
+      unsigned feature = n.mode == 2 ? 16 : 8 * n.mode + int(n.v);
+      p.features[p.transform[i]] |= 1u << feature;
     }
     if (n.op == op_previous || n.op == op_delay)
       p.commit[p.commits++] = i;
@@ -180,7 +184,10 @@ static void clearState() {
   // Arena readers use their fill counters to invalidate old history.
   rt.pending = rt.queued = rt.ticks = rt.received = rt.ramp = 0;
   rt.age = 0;
-  rt.running = false;
+  rt.nextTimer = 0;
+  for (int i = 0; i < 256; ++i)
+    rt.freeTimers[i] = i;
+  rt.beat = rt.running = false;
   rt.mix = rt.target = 0;
   rt.fault = OK;
   for (int i = 0; i < plan.n; i++) {
@@ -280,6 +287,7 @@ static bool inputs(const zm1_slice &s, int k) {
   memset(rt.turn, 0, sizeof(rt.turn));
   memset(rt.push, 0, sizeof(rt.push));
   rt.received = 0;
+  rt.beat = false;
   for (auto &voice : rt.voices)
     voice.edge = 0;
   for (int j = 0; j < 16; j++) {
@@ -396,7 +404,33 @@ Error audio(const zm1_slice &s, Block &b) {
         case op_previous:
           *z = rt.st[i].a;
           break;
+        case op_noise: {
+          auto &state = rt.st[i];
+          if (in(i, 0) > 0) {
+            state.rng = seedFor(plan.meta.seed, i);
+            state.a = 0;
+          }
+          z[1] = random01(state.rng);
+          z[0] = n.mode == 2 ? z[1] : z[1] * 2 - 1;
+          // With |white| <= 1 this recurrence stays inside +/-4.
+          if (n.mode == 1)
+            z[0] = state.a = .94f * state.a + .24f * z[0];
+          continue;
+        }
+        case op_fft:
+          // Only publication changes the held feature. Its producer
+          // bounds it once, and availability is always zero or one.
+          fft(i, in(i, 0));
+          continue;
+        case op_gain:
+          *z = safe(in(i, 0) * (n.mode ? sqrtf(clamp(in(i, 1))) : in(i, 1)));
+          continue;
         case op_field:
+          // Field outputs are normalized cell energy and a boolean edge.
+          visualTick(i);
+          if (!z[1] || action())
+            continue;
+          break;
         case op_particle:
         case op_color:
         case op_raster:
@@ -408,12 +442,17 @@ Error audio(const zm1_slice &s, Block &b) {
           else
             dsp(i);
         }
-        for (int j = 0; j < 3; j++)
-          z[j] = safe(z[j]);
+        // Only numeric ports need bounding. Values not produced by this
+        // opcode stay zero from reset.
+        z[0] = safe(z[0]);
+        if (spec[n.op].out[0] && spec[n.op].out[1]) {
+          z[1] = safe(z[1]);
+          if (spec[n.op].out[2])
+            z[2] = safe(z[2]);
+        }
         switch (n.op) {
         case op_logic:
         case op_sequence:
-        case op_field:
         case op_particle:
           if (z[1])
             action();

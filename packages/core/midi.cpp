@@ -123,8 +123,11 @@ void receive(zm1_event e) {
   }
   if (e.type == ZM_CONTINUE)
     rt.running = true;
-  if (e.type == ZM_TICK && rt.running)
+  if (e.type == ZM_TICK && rt.running) {
     rt.ticks = (rt.ticks + 1) % 24;
+    // Later ordinals may advance phase again before transport is read.
+    rt.beat |= rt.ticks == 0;
+  }
   auto c = e.channel;
   if (e.type == ZM_CC && e.a == 64)
     rt.sustain[c] = e.b >= 64;
@@ -172,13 +175,13 @@ void messages(int i) {
   int m = n.mode;
   switch (n.op) {
   case op_transport:
-    *z = 0;
-    for (int j = 0; j < rt.received; j++) {
-      int t = rt.incoming[j].type;
-      if (m ? (t == ZM_START || t == ZM_CONTINUE)
-            : (rt.running && t == ZM_TICK && !rt.ticks))
-        *z = 1;
-    }
+    *z = m ? 0 : float(rt.beat);
+    if (m)
+      for (int j = 0; j < rt.received; j++) {
+        int t = rt.incoming[j].type;
+        if (t == ZM_START || t == ZM_CONTINUE)
+          *z = 1;
+      }
     z[1] = m ? float(rt.running) : rt.ticks / 24.f;
     break;
   case op_midi:

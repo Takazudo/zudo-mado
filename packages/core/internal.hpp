@@ -36,6 +36,8 @@ struct Plan {
   Node nodes[128];
   Metadata meta;
   int n, root, voices;
+  bool gridSnapshot[128];
+  uint32_t features[128];
   int ticks, commits;
   uint8_t tick[128], commit[128], transform[128];
   Budget usage;
@@ -60,7 +62,8 @@ struct Slot {
 };
 struct Timer {
   uint64_t due;
-  int node, remaining, spacing;
+  uint64_t ordinal;
+  int remaining, spacing;
   float event;
 };
 struct Voice {
@@ -77,10 +80,13 @@ struct Runtime {
   uint32_t strikes[32][16];
   Slot slots[8];
   Timer timers[256];
+  // Heap entries index the shared 256 timers, not copies of the payload.
+  uint8_t heap[128][256], freeTimers[256];
+  uint64_t nextTimer;
   int pending;
   Voice voices[16];
   uint64_t age;
-  bool high[16], sustain[16], running;
+  bool high[16], sustain[16], running, beat;
   zm1_event events[256], incoming[29];
   int queued, received;
   int turn[2], push[2], edges[16], ticks;
@@ -107,6 +113,7 @@ void prepareVisual();
 void visualReset();
 void snapshot();
 void visualTick(int);
+void fft(int, float);
 void dsp(int);
 void controls(int);
 void messages(int);

@@ -126,9 +126,11 @@ bool coverage(int i, const Command &c, int x, int y) {
   int dx = x - c.x, dy = y - c.y;
   if (n.op == op_raster) {
     int k = src(i, 0);
-    if (plan.nodes[k].op == op_field && m >= 2)
-      return fabsf(pic.cells[plan.nodes[k].offset][(y / 2) * 32 + x / 2]) >
-             clamp(c.y / 32.f);
+    if (plan.nodes[k].op == op_field && m >= 2) {
+      auto &grid = plan.nodes[k];
+      auto cells = grid.mode == 2 ? rt.voronoi : pic.cells[grid.offset];
+      return fabsf(cells[(y / 2) * 32 + x / 2]) > clamp(c.y / 32.f);
+    }
     switch (m) {
     case 0:
       return !dx && !dy;
@@ -264,11 +266,11 @@ void snapshot() {
   for (int i = 0; i < plan.n; i++) {
     auto &n = plan.nodes[i];
     auto &s = rt.st[i];
-    if (n.op == op_field) {
+    // Voronoi is immutable for this program. Only raster grid readers
+    // need a snapshot of a mutable field.
+    if (n.op == op_field && n.mode != 2 && plan.gridSnapshot[i]) {
       auto target = pic.cells[n.offset];
-      if (n.mode == 2)
-        memcpy(target, rt.voronoi, sizeof(rt.voronoi));
-      else if (s.filled)
+      if (s.filled)
         memcpy(target, rt.arena + n.offset * fieldWords + s.pos * 512,
                sizeof(rt.voronoi));
       else
