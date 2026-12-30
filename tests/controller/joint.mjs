@@ -75,7 +75,16 @@ export async function joint(dir, engine) {
       replace: true,
       size: marker.file.length,
     };
-    relay.stage({ ...request, request, target: "program" }, marker.file);
+    const current = {
+      boardId: token.boardId,
+      model: "MADO",
+      protocol: 1,
+      generation: 0,
+      rpVersion: "1.0.0",
+      seedVersion: "1.0.0",
+    };
+    const program = { ...request, request, target: "program" };
+    relay.stage(program, marker.file, current);
     assert.equal(relay.command(6, token).type, 15);
     const health = decode(relay.command(14).payload);
     assert.deepEqual(health, {
@@ -83,10 +92,22 @@ export async function joint(dir, engine) {
       seedHealthy: true,
       seedVersion: "1.0.0",
     });
+    assert.equal(transcript.length, 31);
     console.log(
       "Volatile E program trial under THRU, exchanges",
       transcript.length,
     );
+    transcript.length = 0;
+    relay.stage(program, marker.file, current);
+    relay.cancel(program, current);
+    const next = { ...request, transferId: "a13" };
+    relay.stage(
+      { ...next, request: next, target: "program" },
+      marker.file,
+      current,
+    );
+    assert.equal(relay.open().pending.transferId, "a13");
+    console.log("E verified a12, CANCEL, verified a13 under THRU");
   }
 }
 if (import.meta.main) {

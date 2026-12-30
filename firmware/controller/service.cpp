@@ -8,18 +8,34 @@ static constexpr uint32_t entry(uint32_t n) {
   return n;
 }
 struct Table {
-  uint32_t t[256]{};
+  uint32_t t[4][256]{};
   constexpr Table() {
-    for (unsigned i = 0; i < 256; i++)
-      t[i] = entry(i);
+    for (unsigned i = 0; i < 256; i++) {
+      uint32_t value = i;
+      for (unsigned k = 0; k < 4; k++)
+        t[k][i] = value = entry(value);
+    }
   }
 };
 uint32_t crc(const void *p, size_t n) {
+#if defined(PICO_RP2350)
+  static constexpr Table table __attribute__((section(".time_critical.crc"))){};
+#else
   static constexpr Table table;
+#endif
   auto b = static_cast<const uint8_t *>(p);
   uint32_t c = ~0u;
+  while (n >= 4) {
+    uint32_t x;
+    memcpy(&x, b, 4);
+    x ^= c;
+    c = table.t[3][x & 255] ^ table.t[2][(x >> 8) & 255] ^
+        table.t[1][(x >> 16) & 255] ^ table.t[0][x >> 24];
+    b += 4;
+    n -= 4;
+  }
   while (n--)
-    c = (c >> 8) ^ table.t[(c ^ *b++) & 255];
+    c = (c >> 8) ^ table.t[0][(c ^ *b++) & 255];
   return ~c;
 }
 void Packet::words(uint16_t *dest) const {
@@ -141,7 +157,15 @@ bool Panel::scan(Packet &p, unsigned pins, uint32_t ms) {
       return false;
     }
   }
+  auto release = [&]() {
+    if (!announced)
+      return true;
+    announced = false;
+    return add(p, p.sample, ZM_UP, 1);
+  };
   if (chord) {
+    if (!release())
+      return false;
     if (!encoder[0].pressed && !encoder[1].pressed)
       chord = false;
     return true;
@@ -174,11 +198,14 @@ bool Panel::scan(Packet &p, unsigned pins, uint32_t ms) {
         if (!add(p, p.sample, ZM_TURN, 1, d[1]))
           return false;
       }
-      if (action[1] > 0 && !add(p, p.sample, action[1], 1))
-        return false;
+      if (action[1] == ZM_DOWN) {
+        if (!add(p, p.sample, ZM_DOWN, 1))
+          return false;
+        announced = true;
+      }
     }
   }
-  return true;
+  return (mode == Play && encoder[1].pressed) || release();
 }
 bool MidiIn::byte(Packet &p, uint64_t sample, uint8_t b) {
   if (b >= 0xf8) {
@@ -188,6 +215,8 @@ bool MidiIn::byte(Packet &p, uint64_t sample, uint8_t b) {
             : b == 0xfc ? ZM_STOP
             : b == 0xff ? ZM_PANIC
                         : 0;
+    if (t == ZM_STOP || t == ZM_PANIC)
+      *this = {};
     return !t || add(p, sample, t);
   }
   if (b & 128) {
@@ -216,10 +245,14 @@ bool MidiIn::byte(Packet &p, uint64_t sample, uint8_t b) {
                                         : ZM_CC,
              ch, first, b);
 }
+void MidiOut::flush() {
+  // A fresh channel status abandons an unfinished UART message.
+  partial = {};
+  count = sent = group = panicIndex = 0;
+}
 void MidiOut::panic() {
   if (enabled)
-    panicIndex = 0;
-  count = 0;
+    flush();
   enabled = false;
 }
 bool MidiOut::push(zm1_event e) {
@@ -263,8 +296,13 @@ bool MidiOut::push(zm1_event e) {
   }
   if (!enabled)
     return true;
-  m.release = s == 0x80 || (s == 0x90 && !e.b) ||
-              (s == 0xb0 && e.a == 64 && e.b < 64) || s == 0xfc;
+  if (s == 0xfc) {
+    flush();
+    stopping = true;
+    return true;
+  }
+  m.release =
+      s == 0x80 || (s == 0x90 && !e.b) || (s == 0xb0 && e.a == 64 && e.b < 64);
   if (count >= (m.release ? 128u : 96u)) {
     dropped++;
     panic();
@@ -273,7 +311,46 @@ bool MidiOut::push(zm1_event e) {
   queue[count++] = m;
   return true;
 }
+void MidiOut::issued(const Message &m) {
+  const auto op = m.bytes[0] & 0xf0;
+  if (op != 0x80 && op != 0x90)
+    return;
+  unsigned n = (m.bytes[0] & 15) * 128 + m.bytes[1];
+  auto bit = 1u << (n % 32);
+  if (op == 0x90 && m.bytes[2])
+    held[n / 32] |= bit;
+  else
+    held[n / 32] &= ~bit;
+}
 bool MidiOut::pop(Message &m) {
+  if (partial.size || !take(m))
+    return false;
+  issued(m);
+  return true;
+}
+bool MidiOut::byte(uint8_t &b) {
+  if (!partial.size && !take(partial))
+    return false;
+  b = partial.bytes[sent++];
+  if (sent == partial.size) {
+    issued(partial);
+    sent = partial.size = 0;
+  }
+  return true;
+}
+bool MidiOut::take(Message &m) {
+  if (stopping) {
+    stopping = false;
+    m = {{0xfc, 0, 0}, 1, true};
+    return true;
+  }
+  while (group < 64 && !held[group])
+    ++group;
+  if (group < 64) {
+    const unsigned n = group * 32 + __builtin_ctz(held[group]);
+    m = {{uint8_t(0x80 | (n / 128)), uint8_t(n % 128), 0}, 3, true};
+    return true;
+  }
   if (panicIndex < 64) {
     unsigned n = panicIndex++;
     static constexpr uint8_t commands[] = {120, 123, 64, 0};
@@ -301,6 +378,13 @@ bool MidiOut::pop(Message &m) {
       break;
     }
   m = queue[i];
+  if ((m.bytes[0] & 0xf0) == 0x90 && m.bytes[2]) {
+    unsigned n = (m.bytes[0] & 15) * 128 + m.bytes[1];
+    if (held[n / 32] & (1u << (n % 32))) {
+      m = {{uint8_t(0x80 | (n / 128)), uint8_t(n % 128), 0}, 3, true};
+      return true;
+    }
+  }
   --count;
   memmove(queue + i, queue + i + 1, (count - i) * sizeof m);
   return true;
@@ -329,18 +413,21 @@ bool Display::accept(const Packet &p) {
     dropped++;
     return false;
   }
-  memcpy(frame[1 - front] + 256 * tiles, p.mv, 512);
+  memcpy(frame[back] + 256 * tiles, p.mv, 512);
   if (++tiles == 8) {
-    front ^= 1;
+    auto old = front;
+    front = back;
+    back = old;
     tiles = 0;
     received++;
   }
   return true;
 }
-uint8_t Display::rgb(unsigned row, unsigned x, unsigned plane) const {
+uint8_t Display::rgbAt(unsigned index, unsigned row, unsigned x,
+                       unsigned plane) const {
   unsigned v = 0;
   for (unsigned half = 0; half < 2; half++) {
-    uint16_t c = frame[front][64 * (row + 16 * half) + x];
+    uint16_t c = frame[index][64 * (row + 16 * half) + x];
     unsigned bits = ((c >> (11 + plane)) & 1) | (((c >> plane) & 1) << 1) |
                     (((c >> (6 + plane)) & 1) << 2);
     v |= bits << (3 * half);
@@ -383,6 +470,9 @@ bool Link::acceptHello(const Packet &p) {
     stop(Crc);
     return false;
   }
+  return helloBody(p);
+}
+bool Link::helloBody(const Packet &p) {
   if (p.type == 9) {
     Packet poll{};
     poll.sequence = p.sequence;
@@ -430,6 +520,27 @@ bool Link::result(const Packet &p) {
     stop(Crc);
     return false;
   }
+  return resultBody(p);
+}
+bool Link::received(const Packet &p, uint32_t accumulated) {
+  if (accumulated != residue) {
+    stop(Crc);
+    return false;
+  }
+  if (ready)
+    return resultBody(p);
+  return attempts && helloBody(p);
+}
+static bool blank(const uint8_t *data, unsigned n) {
+  uint32_t any = 0;
+  for (unsigned i = 0; i < n; i += 4) {
+    uint32_t word;
+    memcpy(&word, data + i, sizeof word);
+    any |= word;
+  }
+  return !any;
+}
+bool Link::resultBody(const Packet &p) {
   if (p.type == 9 && !slices) {
     Packet poll{};
     poll.sequence = expected;
@@ -467,21 +578,11 @@ bool Link::result(const Packet &p) {
     return false;
   }
   auto raw = reinterpret_cast<const uint8_t *>(&p);
-  for (unsigned i = 544 + p.count * 16; i < 1020; i++)
-    if (raw[i]) {
-      stop(Format);
-      return false;
-    }
-  if (!(p.flags & 16)) {
-    if (p.tile || p.id) {
-      stop(Format);
-      return false;
-    }
-    for (unsigned i = 32; i < 544; i++)
-      if (raw[i]) {
-        stop(Format);
-        return false;
-      }
+  const unsigned used = 544 + p.count * 16;
+  if (!blank(raw + used, 1020 - used) ||
+      (!(p.flags & 16) && (p.tile || p.id || !blank(raw + 32, 512)))) {
+    stop(Format);
+    return false;
   }
   for (unsigned i = 0; i < p.count; i++) {
     const auto &e = p.events[i];

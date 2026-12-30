@@ -4,8 +4,9 @@
 #include "hardware/dma.h"
 #include "hardware/spi.h"
 #include "hardware/uart.h"
+#include "pico/multicore.h"
 #include "pico/stdlib.h"
-#include "service.hpp"
+#include "stream.hpp"
 #include <initializer_list>
 
 using namespace controller;
@@ -18,9 +19,10 @@ static Panel panel;
 static Link linkState;
 static MidiIn input;
 static loader::Boot boot;
-static Packet tx, rx;
-static uint16_t packets[2][512], rxWords[512];
-static uint16_t *txWords = packets[0];
+static Stream stream;
+static Frames frames;
+static uint32_t tags[3];
+static std::atomic<uint32_t> scanned{0};
 alignas(2048) static uint32_t ring[512];
 alignas(16) static const uint32_t cadence[] = {67, 67, 67, 68};
 static uint8_t pixels[16 * 64 * 5];
@@ -54,6 +56,10 @@ static void channel(unsigned n, unsigned dreq, bool txChannel,
   channel_config_set_dreq(&c, dreq);
   channel_config_set_read_increment(&c, txChannel);
   channel_config_set_write_increment(&c, !txChannel);
+  if (n == MADO_DMA_BRIDGE_RX || n == MADO_DMA_BRIDGE_TX) {
+    channel_config_set_bswap(&c, true);
+    channel_config_set_sniff_enable(&c, n == MADO_DMA_BRIDGE_RX);
+  }
   if (wrap)
     channel_config_set_ring(&c, !txChannel, wrap);
   dma_channel_configure(n, &c, dest, src, length, false);
@@ -124,15 +130,14 @@ static void refresh() {
   if (dma_channel_is_busy(MADO_DMA_PANEL_RGB) ||
       dma_channel_is_busy(MADO_DMA_PANEL_ROW))
     return;
-  static unsigned cursor = 0, snapshot = 0;
+  static unsigned cursor = 0;
   if (!cursor)
-    snapshot = linkState.display.received;
-  if (snapshot != linkState.display.received) {
-    cursor = 0;
+    frames.take();
+  if (!tags[frames.reading])
     return;
-  }
   for (unsigned x = 0; x < 64; x++)
-    pixels[cursor * 64 + x] = linkState.display.rgb(cursor / 5, x, cursor % 5);
+    pixels[cursor * 64 + x] =
+        linkState.display.rgbAt(frames.reading, cursor / 5, x, cursor % 5);
   if (++cursor < 80)
     return;
   cursor = 0;
@@ -142,140 +147,157 @@ static void refresh() {
           rows, 80);
   dma_start_channel_mask((1u << MADO_DMA_PANEL_RGB) |
                          (1u << MADO_DMA_PANEL_ROW));
-  gpio_put(MADO_RP_GPIO_LED_ENABLE, linkState.ready && snapshot);
+  scanned.store(tags[frames.reading]);
 }
-static volatile uint32_t encoderTick;
-static volatile unsigned encoderPins;
-static void sampleEncoders(unsigned alarm) {
-  encoderPins = (~gpio_get_all() >> MADO_RP_GPIO_ENC_I_A) & 63;
-  ++encoderTick;
-  timer_hardware_alarm_set_target(timer0_hw, alarm, make_timeout_time_us(1000));
+static void peripherals() {
+  while (true) {
+    refresh();
+    usbPoll();
+  }
 }
-static void exchange() {
-  channel(MADO_DMA_BRIDGE_RX, DREQ_SPI0_RX, false, DMA_SIZE_16, rxWords,
+static void setupBridge() {
+  channel(MADO_DMA_BRIDGE_RX, DREQ_SPI0_RX, false, DMA_SIZE_16, stream.rx,
           &spi_get_hw(spi0)->dr, 512);
   channel(MADO_DMA_BRIDGE_TX, DREQ_SPI0_TX, true, DMA_SIZE_16,
-          &spi_get_hw(spi0)->dr, txWords, 512);
+          &spi_get_hw(spi0)->dr, stream.tx, 512);
+  dma_sniffer_enable(MADO_DMA_BRIDGE_RX, DMA_SNIFF_CTRL_CALC_VALUE_CRC32R,
+                     false);
+  dma_sniffer_set_byte_swap_enabled(false);
+  dma_sniffer_set_output_reverse_enabled(true);
+  dma_sniffer_set_output_invert_enabled(true);
+}
+extern "C" __attribute__((noinline)) void
+__not_in_flash_func(bridgeLaunch)(Packet *rx, const Packet *tx) {
+  dma_sniffer_set_data_accumulator(UINT32_MAX);
+  dma_channel_set_write_addr(MADO_DMA_BRIDGE_RX, rx, false);
+  dma_channel_set_read_addr(MADO_DMA_BRIDGE_TX, tx, false);
   gpio_put(MADO_RP_GPIO_BRIDGE_CS_N, 0);
   busy_wait_at_least_cycles(12);
   dma_start_channel_mask((1u << MADO_DMA_BRIDGE_RX) |
                          (1u << MADO_DMA_BRIDGE_TX));
 }
-static void run() {
-  static uint32_t last = time_us_32(), seq = 0, read = 0, start = 0, scan = 0;
-  static bool flight = false, prepared = false;
-  static uint8_t sentType = 0;
-
-  const uint32_t now = time_us_32();
-  if (flight) {
-    if (dma_channel_is_busy(MADO_DMA_BRIDGE_RX) || spi_is_busy(spi0)) {
-      if (now - start < 334)
-        return;
-      dma_channel_abort(MADO_DMA_BRIDGE_TX);
-      dma_channel_abort(MADO_DMA_BRIDGE_RX);
-      gpio_put(MADO_RP_GPIO_BRIDGE_CS_N, 1);
-      linkState.stop(Busy);
-    } else {
-      busy_wait_at_least_cycles(12);
-      gpio_put(MADO_RP_GPIO_BRIDGE_CS_N, 1);
-      rx.receive(rxWords);
-      if (sentType == 1 || sentType == 9) {
-        if (linkState.acceptHello(rx)) {
-          tx = {};
-          tx.epoch = linkState.epoch;
-          tx.sequence = seq;
-          tx.sample = linkState.reserveSensor();
-          if (adc.capture(tx, ring + ((read + 384) & 511), 128)) {
-            tx.seal();
-            tx.words(txWords);
-            prepared = true;
-          } else
-            linkState.stop(State);
-        }
-      } else if (sentType == 2)
-        linkState.result(rx);
-    }
-    flight = false;
-    if (prepared && linkState.ready) {
-      if (tx.sample < linkState.firstSensor - 16) {
-        auto delay = linkState.firstSensor - 16 - tx.sample;
-        tx.sample += delay;
-        for (unsigned i = 0; i < tx.count; i++)
-          tx.events[i].sample += delay;
-        tx.seal();
-        tx.words(txWords);
-      }
-    }
-    if (!linkState.ready) {
-      prepared = false;
-      adc.gates = 0;
-      input = {};
-      gpio_put(MADO_RP_GPIO_LED_ENABLE, false);
-    }
-  }
-  unsigned write = (dma_hw->ch[MADO_DMA_ADC_RX].write_addr >> 2) & 511;
-  unsigned available = (write - read) & 511;
-  if (now - last > 1000 || available >= 256) {
-    prepared = false;
-    linkState.stop(State);
-    adc.overflow += available ? available : 128;
-    adc.gates = 0;
-    read = write & ~127u;
-    last = now;
-    gpio_put(MADO_RP_GPIO_LED_ENABLE, false);
-    return;
-  }
-  if (available < 128)
-    return;
-  last = now;
+static bool discardInput() {
+  adc.gates = 0;
+  panel.announced = false;
+  const bool empty = input.discard([] { return uart_is_readable(uart0); },
+                                   [] { return uart_get_hw(uart0)->dr; });
+  gpio_put(MADO_RP_GPIO_LED_ENABLE, false);
+  return empty;
+}
+static void midiService() {
+  uint8_t b;
+  if ((uart_get_hw(uart0)->fr & UART_UARTFR_TXFE_BITS) &&
+      linkState.midi.byte(b))
+    uart_get_hw(uart0)->dr = b;
+}
+static void prepare(unsigned read) {
+  static uint32_t lastScan = 0, scanMs = 0;
+  auto before = linkState.display.received;
+  bool live = linkState.ready;
+  stream.consume(linkState);
   if (!linkState.ready) {
-    tx = {};
-    if (linkState.error != Ok) {
-      tx = linkState.nack(seq++);
-      linkState.error = Ok;
-    } else {
-      if (linkState.exhausted()) {
-        read = (read + 128) & 511;
-        return;
-      }
-      tx = linkState.greeting(seq);
-    }
-    tx.seal();
-    tx.words(txWords);
-    prepared = true;
+    discardInput();
+    if (linkState.error != Ok)
+      stream.hasReply = false;
+    stream.control(linkState);
+    return;
   }
-  // ADC-paced. Build the following packet while DMA owns txWords.
-  if (prepared) {
-    sentType = tx.type;
-    if (sentType == 2)
-      ++seq;
-
-    exchange();
-    txWords = txWords == packets[0] ? packets[1] : packets[0];
-    start = time_us_32();
-    flight = true;
-    prepared = false;
+  if (!live && !discardInput()) {
+    stream.invalidate(linkState, Busy);
+    return;
   }
-  if (linkState.ready) {
-    tx = {};
-    tx.sequence = seq;
-    tx.epoch = linkState.epoch;
-    tx.sample = linkState.reserveSensor();
-    if (!adc.capture(tx, ring + read, 128))
-      linkState.stop(State);
-    if (scan != encoderTick) {
-      scan = encoderTick;
-      if (!panel.scan(tx, encoderPins, scan))
-        linkState.stop(State);
-    }
-    for (unsigned i = 0; i < 4 && uart_is_readable(uart0); i++)
-      if (!input.byte(tx, tx.sample, uart_getc(uart0)))
-        linkState.stop(State);
-    tx.seal();
-    tx.words(txWords);
-    prepared = true;
+  if (linkState.display.received && before != linkState.display.received) {
+    tags[linkState.display.front] = linkState.epoch;
+    frames.publish(linkState.display);
   }
-  read = (read + 128) & 511;
+  gpio_put(MADO_RP_GPIO_LED_ENABLE,
+           linkState.display.received && scanned.load() == linkState.epoch);
+  midiService();
+  auto &out = stream.sensor(linkState);
+  bool valid = adc.capture(out, ring + read, 128);
+  const uint32_t now = time_us_32();
+  if (valid && now - lastScan >= 1000) {
+    scanMs += (now - lastScan) / 1000;
+    lastScan += (now - lastScan) / 1000 * 1000;
+    const unsigned pins = (~gpio_get_all() >> MADO_RP_GPIO_ENC_I_A) & 63;
+    valid = panel.scan(out, pins, scanMs);
+  }
+  for (unsigned i = 0; valid && i < 4 && uart_is_readable(uart0); i++) {
+    const uint32_t b = uart_get_hw(uart0)->dr;
+    valid = !(b & 0xf00) && input.byte(out, out.sample, uint8_t(b));
+  }
+  stream.finish(linkState, valid);
+  if (!valid)
+    discardInput();
+}
+static uint32_t last, start;
+static unsigned readIndex;
+static bool flight;
+enum Pump { Wait, Started, Overrun, Stalled, Unprepared };
+extern "C" __attribute__((noinline)) Pump __not_in_flash_func(bridgePump)() {
+  const auto now = time_us_32();
+  if (flight) {
+    if (dma_channel_is_busy(MADO_DMA_BRIDGE_RX) || spi_is_busy(spi0))
+      return now - start < 334 ? Wait : Stalled;
+    busy_wait_at_least_cycles(12);
+    gpio_put(MADO_RP_GPIO_BRIDGE_CS_N, 1);
+    stream.accumulated = dma_sniffer_get_data_accumulator();
+    flight = false;
+    if (now - start >= 334)
+      return Overrun;
+  }
+  const unsigned write = (dma_hw->ch[MADO_DMA_ADC_RX].write_addr >> 2) & 511;
+  const unsigned available = (write - readIndex) & 511;
+  if (now - last > 1000 || available >= 256)
+    return Overrun;
+  if (available < 128)
+    return Wait;
+  last = now;
+  if (!stream.prepared)
+    return Unprepared;
+  stream.launched();
+  bridgeLaunch(&stream.rx[stream.active], &stream.tx[stream.active]);
+  start = time_us_32();
+  flight = true;
+  return Started;
+}
+static __attribute__((noinline)) void recovery(Pump status) {
+  if (status == Stalled) {
+    dma_channel_abort(MADO_DMA_BRIDGE_TX);
+    dma_channel_abort(MADO_DMA_BRIDGE_RX);
+    gpio_put(MADO_RP_GPIO_BRIDGE_CS_N, 1);
+    flight = false;
+  }
+  if (status != Unprepared) {
+    stream.invalidate(linkState, status == Stalled ? Busy : State);
+    auto write = (dma_hw->ch[MADO_DMA_ADC_RX].write_addr >> 2) & 511;
+    auto n = (write - readIndex) & 511;
+    adc.overflow += n ? n : 128;
+    readIndex = write & ~127u;
+    last = time_us_32();
+  } else
+    readIndex = (readIndex + 128) & 511;
+  discardInput();
+  stream.control(linkState);
+  midiService();
+}
+static __attribute__((noinline)) void work() {
+  prepare(readIndex);
+  readIndex = (readIndex + 128) & 511;
+  midiService();
+  if (time_us_32() - start >= 300) {
+    stream.invalidate(linkState, Busy);
+    discardInput();
+  }
+}
+extern "C" __attribute__((noinline)) void __not_in_flash_func(bridgeLoop)() {
+  for (;;) {
+    auto status = bridgePump();
+    if (status == Started)
+      work();
+    else if (status != Wait)
+      recovery(status);
+  }
 }
 int main() {
   set_sys_clock_pll(1296000000, 6, 2);
@@ -308,23 +330,11 @@ int main() {
   gpio_set_function(MADO_RP_GPIO_MIDI_TX, GPIO_FUNC_UART);
   gpio_set_function(MADO_RP_GPIO_MIDI_RX, GPIO_FUNC_UART);
   dma_claim_mask(255);
-  timer_hardware_alarm_claim(timer0_hw, 1);
-  timer_hardware_alarm_set_callback(timer0_hw, 1, sampleEncoders);
-  sampleEncoders(1);
+  setupBridge();
   startPanel();
+  multicore_launch_core1(peripherals);
+  stream.control(linkState);
   startAdc();
-  Message msg{};
-  unsigned sent = 0;
-  while (true) {
-    run();
-    refresh();
-    usbPoll();
-    if (!msg.size && linkState.midi.pop(msg))
-      sent = 0;
-    if (msg.size && uart_is_writable(uart0)) {
-      uart_get_hw(uart0)->dr = msg.bytes[sent++];
-      if (sent == msg.size)
-        msg.size = 0;
-    }
-  }
+  last = time_us_32();
+  bridgeLoop();
 }

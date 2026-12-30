@@ -1,4 +1,4 @@
-#include "service.hpp"
+#include "stream.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -113,6 +113,46 @@ struct Peer {
   }
 };
 
+static void pipelined() {
+  static Peer e;
+  controller::Stream stream;
+  Link rp;
+  stream.control(rp);
+  unsigned priming = 0;
+  for (unsigned n = 0; n < 311; n++) {
+    assert(stream.prepared);
+    stream.launched();
+    unsigned active = stream.active;
+    const auto sending = stream.tx[active];
+    assert(sending.checksum == controller::crc(&sending, 1020));
+    auto reply = e.exchange(sending);
+    bool ready = rp.ready;
+    // The active receive slot is unavailable until the next completion.
+    memset(static_cast<void *>(&stream.rx[active]), 0xcc, 1024);
+    stream.consume(rp);
+    assert(rp.error == controller::Ok);
+    if (rp.ready) {
+      if (!ready)
+        assert(n == 7 && rp.expected == 407);
+      else if (!rp.slices)
+        ++priming;
+      auto &tx = stream.sensor(rp);
+      tx.mv[0][0] = int16_t(n);
+      stream.finish(rp, true);
+    } else
+      stream.control(rp);
+    assert(!memcmp(&sending, &stream.tx[active], 1024));
+    stream.rx[active] = reply;
+    stream.accumulated = controller::crc(&reply, 1024);
+    assert(stream.accumulated == Link::residue);
+  }
+  assert(priming == 3 && rp.slices == 300 && rp.next == 4800 && !rp.drift);
+  stream.launched();
+  stream.accumulated ^= 1;
+  stream.consume(rp);
+  assert(!rp.ready && rp.error == controller::Crc);
+  puts("DMA overlap: extra POLL 7, 300 RESULT, CRC fault under THRU");
+}
 int main(int argc, char **) {
   static Peer e;
 #ifdef WITH_ENGINE
@@ -150,6 +190,7 @@ int main(int argc, char **) {
   assert(e.engine.stats.windows == 2 && e.engine.stats.drift == 0 &&
          rp.display.received >= 2);
 #endif
+  pipelined();
   printf("HELLO 0, POLL 1..6, delayed HELLO 406, POLL 407..408, 300 RESULT, "
          "lead 32, THRU\n");
 }

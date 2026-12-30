@@ -51,7 +51,7 @@ struct Panel {
   enum Mode { Gallery, Play, Menu, Panic } mode = Gallery;
   Encoder encoder[2]{};
   int cursor = 0, selected = 0, parameter = 0;
-  bool enabled[128]{}, chord = false;
+  bool enabled[128]{}, chord = false, announced = false;
   void boot(unsigned lastGood);
   bool scan(Packet &, unsigned pins, uint32_t ms);
 };
@@ -59,6 +59,12 @@ struct MidiIn {
   uint8_t status = 0, first = 0;
   bool pending = false;
   bool byte(Packet &, uint64_t sample, uint8_t b);
+  template <class Ready, class Read> bool discard(Ready ready, Read read) {
+    *this = {};
+    for (unsigned n = 0; n < 32 && ready(); n++)
+      read();
+    return !ready();
+  }
 };
 struct Message {
   uint8_t bytes[3], size;
@@ -72,14 +78,27 @@ struct MidiOut {
   bool push(zm1_event e);
   bool pop(Message &);
   void panic();
+  bool byte(uint8_t &);
+
+private:
+  uint32_t held[64]{};
+  unsigned group = 64, sent = 0;
+  bool stopping = false;
+  Message partial{};
+  bool take(Message &);
+  void issued(const Message &);
+  void flush();
 };
 struct Display {
-  uint16_t frame[2][2048]{};
-  unsigned front = 0, tiles = 0;
+  uint16_t frame[3][2048]{};
+  unsigned front = 0, back = 1, tiles = 0;
   uint32_t id = 0, received = 0, dropped = 0;
   bool started = false;
   bool accept(const Packet &);
-  uint8_t rgb(unsigned row, unsigned x, unsigned plane) const;
+  uint8_t rgbAt(unsigned index, unsigned row, unsigned x, unsigned plane) const;
+  uint8_t rgb(unsigned row, unsigned x, unsigned plane) const {
+    return rgbAt(front, row, x, plane);
+  }
 };
 enum LinkError { Ok, Crc, Sequence, Epoch, Format, Busy, State };
 struct Link {
@@ -106,5 +125,11 @@ struct Link {
   void hello(uint32_t session, uint32_t seq, uint64_t first);
   bool result(const Packet &);
   Packet nack(uint32_t seq) const;
+  static constexpr uint32_t residue = 0x2144df1c;
+  bool received(const Packet &, uint32_t accumulated);
+
+private:
+  bool helloBody(const Packet &);
+  bool resultBody(const Packet &);
 };
 } // namespace controller

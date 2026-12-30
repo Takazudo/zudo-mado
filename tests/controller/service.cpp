@@ -1,5 +1,5 @@
-#include "service.hpp"
 #include "boot.hpp"
+#include "stream.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -77,6 +77,128 @@ static void panelTest() {
   scan(63);
   assert(!panel.scan(p, 63, t + 501));
   assert(panel.mode == Panel::Panic);
+}
+static void panelBalance() {
+  for (unsigned path = 0; path < 3; path++) {
+    Panel panel{};
+    panel.enabled[0] = true;
+    panel.mode = Panel::Play;
+    Packet p;
+    unsigned t = 0;
+    auto scan = [&](unsigned pins) {
+      for (int i = 0; i < 3; i++)
+        assert(panel.scan(p, pins, t++));
+    };
+    scan(32);
+    assert(p.count == 1 && p.events[0].type == ZM_DOWN);
+    if (path == 0) {
+      t += 801;
+      scan(32);
+    }
+    if (path == 1)
+      scan(36);
+    if (path == 2) {
+      scan(33);
+      scan(35);
+    }
+    scan(0);
+    assert(p.count == 2 && p.events[1].type == ZM_UP &&
+           p.events[1].channel == 1);
+  }
+}
+static void stopTest() {
+  MidiOut m{};
+  m.enabled = true;
+  assert(m.push({0, ZM_ON, 1, 60, 100, 0}));
+  Message wire{};
+  assert(m.pop(wire) && wire.bytes[0] == 0x91);
+  assert(m.push({0, ZM_ON, 2, 64, 123, 0}));
+  assert(m.push({0, ZM_STOP, 0, 0, 0, 0}));
+  assert(m.pop(wire) && wire.bytes[0] == 0xfc);
+  unsigned off = 0;
+  while (m.pop(wire)) {
+    assert(wire.release);
+    if (wire.bytes[0] == 0x81 && wire.bytes[1] == 60)
+      off++;
+  }
+  assert(off == 1);
+}
+static void staleTest() {
+  for (unsigned cut = 0; cut < 4; cut++) {
+    Link link;
+    link.hello(3, 7, 112);
+    auto &m = link.midi;
+    m.enabled = true;
+    assert(m.push({0, ZM_ON, 4, 96, 100, 0}));
+    uint8_t b;
+    for (unsigned j = 0; j < cut; j++)
+      assert(m.byte(b));
+    Packet p = readPacket("result");
+    p.checksum ^= 1;
+    assert(!link.result(p) && !link.ready);
+    assert(m.byte(b) && b == (cut == 3 ? 0x84 : 0xb0));
+    if (cut == 3) {
+      assert(m.byte(b) && b == 96);
+      assert(m.byte(b) && b == 0);
+    }
+    unsigned sent = 0;
+    while (m.byte(b)) {
+      assert(b != 0x94 && b != 100);
+      sent++;
+    }
+    assert(sent == (cut == 3 ? 192 : 191));
+  }
+  MidiIn input;
+  Packet p;
+  assert(input.byte(p, 0, 0x91) && input.byte(p, 0, 72));
+  unsigned queued = 32;
+  assert(input.discard([&] { return queued > 0; }, [&] { --queued; }));
+  assert(!queued && !input.status && !input.pending);
+  assert(input.byte(p, 0, 127) && p.count == 0);
+  assert(input.byte(p, 0, 0x92) && input.byte(p, 0, 73) &&
+         input.byte(p, 0, 125));
+  assert(p.count == 1 && p.events[0].a == 73);
+  assert(input.byte(p, 0, 74) && input.byte(p, 0, 0xfc) &&
+         input.byte(p, 0, 120));
+  assert(!input.pending && !input.status && p.count == 2);
+  MidiOut issued{};
+  issued.enabled = true;
+  for (auto n : {60, 61, 60}) {
+    assert(issued.push({0, ZM_ON, 3, int16_t(n), 127, 0}));
+    Message out{};
+    assert(issued.pop(out));
+    if (out.release) {
+      assert(n == 60 && out.bytes[0] == 0x83);
+      assert(issued.pop(out) && !out.release);
+    }
+    assert(out.bytes[0] == 0x93);
+  }
+  issued.panic();
+  Message note;
+  for (unsigned n : {60, 61})
+    assert(issued.pop(note) && note.bytes[0] == 0x83 && note.bytes[1] == n);
+  assert(issued.pop(note) && note.bytes[0] == 0xb0);
+}
+static void displayOwnership() {
+  Display d;
+  Frames f;
+  for (unsigned i = 1; i <= 100; i++) {
+    Packet p;
+    p.id = i;
+    p.flags = 17;
+    for (unsigned t = 0; t < 8; t++) {
+      p.tile = t;
+      p.mv[0][0] = int16_t(i);
+      assert(d.back != f.reading);
+      assert(d.accept(p));
+    }
+    f.publish(d);
+    if (i % 3 == 0) {
+      assert(f.take() && !f.take());
+      assert(d.frame[f.reading][0] == i);
+    }
+    assert(d.back != f.reading);
+  }
 }
 static void linkTest() {
   Link l;
@@ -258,6 +380,10 @@ static void bootTest() {
 int main() {
   adcTest();
   panelTest();
+  stopTest();
+  panelBalance();
+  staleTest();
+  displayOwnership();
   linkTest();
   stress();
   bootTest();

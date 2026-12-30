@@ -82,10 +82,12 @@ test("Pico SDK RP2350B build, PIO cycle counts, DMA assignments, SPI stalls and 
     flash: symbol("__flash_binary_end") - symbol("__flash_binary_start"),
     mainRam: symbol("__bss_end__") - 0x20000000,
     stack: symbol("__StackTop") - symbol("__StackBottom"),
+    core1Stack: symbol("__StackOneTop") - symbol("__StackOneBottom"),
   };
   assert.ok(resources.flash > 0 && resources.flash <= 2097152);
   assert.ok(resources.mainRam > 0 && resources.mainRam <= 512 * 1024);
   assert.equal(resources.stack, 4096);
+  assert.equal(resources.core1Stack, 4096);
   console.log(resources);
   writeFileSync(diag + "/size.txt", elfSize + JSON.stringify(resources) + "\n");
   const header = readFileSync(resolve(dir, "capture.pio.h"), "utf8");
@@ -137,6 +139,51 @@ test("Pico SDK RP2350B build, PIO cycle counts, DMA assignments, SPI stalls and 
   assert.equal(16 * 16 * c.sample, 12288000);
   assert.equal(2048 * 16 * 30, 983040);
   console.log("SPI spare us, one gap clock", (1 / rate - duration(1)) * 1e6);
+  const asm = execFileSync("arm-none-eabi-objdump", ["-d", elf], {
+    encoding: "utf8",
+  });
+  function count(label) {
+    const lines = asm
+      .split("<" + label + ">:")[1]
+      .split("\n\n")[0]
+      .split("\n")
+      .filter((line) => /^\s*2[0-9a-f]{7}:\s+[\da-f]{4}\s/.test(line));
+    assert.ok(lines.length > 5, label + " must be in SRAM");
+    for (const line of lines) {
+      if (/\bblx?\s/.test(line) && label !== "bridgeLoop")
+        assert.match(line, /<bridgeLaunch>/);
+      if (label !== "bridgeLoop") {
+        const branch = line.match(/\bb[a-z]*(?:\.\w)?\s+([\da-f]+) </);
+        if (branch && parseInt(branch[1], 16) < parseInt(line, 16))
+          assert.match(line, /\bbcs\.|<bridgeLaunch>/);
+      }
+    }
+    return lines.length;
+  }
+  const pump = count("bridgePump"),
+    launch = count("bridgeLaunch"),
+    loop = count("bridgeLoop");
+  // Include one polling iteration straddling readiness, then the complete
+  // launch path. The SDK 12-tick CS waits repeat SUBS/BCS four extra times.
+  const dispatch = (2 * (pump + loop) + launch + 24) * 4;
+  const period = c.sys / rate,
+    bus =
+      (((c.exchangeBytes * 8) / c.spiWord) * (c.spiWord + 1) * c.sys) / spiHz;
+  assert.ok(dispatch + bus < period);
+  assert.match(source, /channel_config_set_bswap/);
+  assert.match(source, /DMA_SNIFF_CTRL_CALC_VALUE_CRC32R/);
+  const limit =
+    (Number(source.match(/time_us_32\(\)\s*-\s*start\s*>=\s*(\d+)/)[1]) *
+      c.sys) /
+    1e6;
+  assert.ok(limit < bus);
+  let launched = 0;
+  for (let n = 1; n <= 3000; n++) {
+    launched =
+      Math.max(n * period, launched + bus, launched + limit) + dispatch;
+    assert.ok(launched <= n * period + dispatch);
+  }
+  console.log({ pump, loop, launch, dispatch, bus, period, limit });
 });
 
 import { joint } from "./joint.mjs";

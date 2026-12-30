@@ -1,4 +1,11 @@
-import { verify } from "node:crypto";
+import {
+  hex,
+  rank,
+  exact,
+  checkImages,
+  verifyRelease,
+  checkUpgrade,
+} from "./release.mjs";
 import { inspect, version } from "../../sdk/index.mjs";
 import {
   step,
@@ -13,63 +20,10 @@ import {
   sha,
   requireOk as check,
   programLimit,
-  imageLimit,
   pairLimit,
 } from "./storage.mjs";
 
-const hex = (x) => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
 const code = (x) => typeof x === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(x);
-function rank(v) {
-  check(
-    typeof v === "string" &&
-      /^(0|[1-9]\d{0,3})(\.(0|[1-9]\d{0,3})){2}$/.test(v),
-    "VERSION",
-  );
-  return v.split(".").reduce((n, s) => n * 10000 + Number(s), 0);
-}
-function exact(obj, fields) {
-  check(
-    obj &&
-      typeof obj === "object" &&
-      Object.keys(obj).length === fields.split(" ").length &&
-      fields.split(" ").every((k) => Object.hasOwn(obj, k)),
-  );
-}
-function signable(m) {
-  exact(
-    m,
-    "model protocol generation rpVersion seedVersion rpSize seedSize rpDigest seedDigest engineMin engineBefore keyId",
-  );
-  return json(m);
-}
-function verifyRelease(r, device, trust) {
-  const m = r.manifest,
-    bytes = signable(m),
-    key = trust.get(m.keyId);
-  check(
-    key?.asymmetricKeyType === "ed25519" &&
-      typeof r.signature === "string" &&
-      /^[0-9a-f]{128}$/.test(r.signature) &&
-      verify(null, bytes, key, Buffer.from(r.signature, "hex")),
-    "SIGNATURE",
-  );
-  check(m.model === device.model && m.protocol === device.protocol, "PAIR");
-  check(hex(m.rpDigest) && hex(m.seedDigest), "DIGEST");
-  for (const n of [m.rpSize, m.seedSize])
-    check(Number.isInteger(n) && n > 0 && n <= imageLimit, "SIZE");
-  check(
-    rank(m.engineMin) <= rank(version) && rank(version) < rank(m.engineBefore),
-    "VERSION",
-  );
-  return sha(bytes);
-}
-function checkImages(m, bytes) {
-  check(
-    sha(bytes.subarray(0, m.rpSize)) === m.rpDigest &&
-      sha(bytes.subarray(m.rpSize)) === m.seedDigest,
-    "DIGEST",
-  );
-}
 function identity(p) {
   const { boardId, transferId, generation, slot, target, size, digest } = p;
   return { boardId, transferId, generation, slot, target, size, digest };
@@ -188,6 +142,12 @@ export class Supervisor {
   change(event, updates = {}) {
     const phase = step(this.phase, event);
     const state = { ...this.state, ...updates, phase };
+    if (
+      phase === "rollback" &&
+      this.phase !== "trial" &&
+      state.pending?.relayStarted
+    )
+      state.cancel = state.pending;
     if (["rollback", "idle", "active"].includes(phase)) state.pending = null;
     this.journal.save(state);
   }
@@ -228,6 +188,28 @@ export class Supervisor {
         : null,
     };
   }
+  current() {
+    return {
+      ...this.device,
+      ...this.versions(),
+      generation: this.state.generation,
+    };
+  }
+  finishCancel() {
+    const p = this.state.cancel;
+    if (!p) return;
+    this.stop();
+    this.relay.cancel(p, this.current());
+    if (this.state.pending) this.change("CANCEL", { cancel: null });
+    else this.journal.save({ ...this.state, cancel: null });
+  }
+  cancel() {
+    step(this.phase, "CANCEL");
+    const p = this.state.pending;
+    if (!p.relayStarted) return this.change("CANCEL");
+    if (!this.state.cancel) this.journal.save({ ...this.state, cancel: p });
+    this.finishCancel();
+  }
   async begin(request, pair) {
     step(this.phase, pair ? "PAIR" : "BEGIN");
     const { transferId, boardId, generation } = request;
@@ -246,15 +228,8 @@ export class Supervisor {
     if (pair) {
       exact(request, "boardId transferId generation manifest signature");
       digest = verifyRelease(request, this.device, this.trust);
-      const m = request.manifest,
-        old = this.versions();
-      check(
-        Number.isSafeInteger(m.generation) &&
-          m.generation > generation &&
-          rank(m.rpVersion) > rank(old.rpVersion) &&
-          rank(m.seedVersion) > rank(old.seedVersion),
-        "VERSION",
-      );
+      const m = request.manifest;
+      checkUpgrade(m, this.current());
       size = m.rpSize + m.seedSize;
       previous = this.state.pair;
     } else {
@@ -282,6 +257,20 @@ export class Supervisor {
       for (let i = 0; i < 128; i++)
         if (this.item(i)) await this.validate(i, this.item(i));
     const bank = previous ? 1 - previous.bank : 0;
+    if (pair)
+      this.relay.preflight(
+        {
+          boardId,
+          generation,
+          size,
+          request,
+          target: "pair",
+          transferId,
+          slot,
+          digest,
+        },
+        this.current(),
+      );
     this.flash.erase(address(slot, bank), pair ? pairLimit : programLimit);
     this.change(pair ? "PAIR" : "BEGIN", {
       pending: {
@@ -326,11 +315,13 @@ export class Supervisor {
   async verify() {
     step(this.phase, "VERIFY");
     const p = this.state.pending;
-    check(p.nextOffset === p.size, "TRUNCATED");
     let checked;
     try {
+      check(p.nextOffset === p.size, "TRUNCATED");
       checked = await this.preflight(p);
-      this.relay.stage(p, checked.bytes);
+      p.relayStarted = true;
+      this.journal.save({ ...this.state, pending: p });
+      this.relay.stage(p, checked.bytes, this.current(), this.trust);
     } catch (e) {
       this.change("DIGEST");
       throw e;
@@ -464,6 +455,17 @@ export class Supervisor {
     this.tick();
     check([2, 4, 11].includes(type) || !offset, "RANGE");
     if ([1, 2, 5, 14].includes(type)) check(!payload.length);
+    if (this.state?.cancel && type !== 7) {
+      if (type === 1) {
+        try {
+          this.finishCancel();
+        } catch (e) {
+          if (!/^[A-Z_]{2,24}$/.test(e.message)) throw e;
+          this.stop();
+        }
+      } else if (type === 12) this.finishCancel();
+      else check(type === 14 || type === 2, "BUSY");
+    }
     if (type === 1) {
       this.connected = true;
       return { value: this.hello() };
@@ -515,7 +517,7 @@ export class Supervisor {
         } else {
           exact(r, "boardId transferId");
           if (type === 6) await this.activate();
-          else if (type === 7) this.change("CANCEL");
+          else if (type === 7) this.cancel();
           else throw Error("OPCODE");
         }
       }

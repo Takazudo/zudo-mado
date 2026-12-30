@@ -1,10 +1,11 @@
-import { canonical } from "../../sdk/index.mjs";
+import { canonical, version } from "../../sdk/index.mjs";
 import {
   crc,
   spiControl,
   readSpiControl,
 } from "../../packages/contract/wire.mjs";
 import { requireOk } from "./storage.mjs";
+import { verifyRelease, checkUpgrade, checkImages } from "./release.mjs";
 
 export const json = (value) => Buffer.from(canonical(value));
 export function decode(payload) {
@@ -18,6 +19,24 @@ export function decode(payload) {
   return value;
 }
 
+function claimOf(p) {
+  const { target, boardId, slot, transferId, generation, digest, size } = p;
+  return { target, boardId, slot, transferId, generation, digest, size };
+}
+function retryLink(operation) {
+  for (let retry = 0; ; retry++) {
+    try {
+      return operation();
+    } catch (e) {
+      if (
+        retry === 3 ||
+        e.rejected ||
+        !["TIMEOUT", "CRC", "SEQUENCE"].includes(e.message)
+      )
+        throw e;
+    }
+  }
+}
 // exchange must return one DMA result or signal loss within the caller's deadline.
 export class Relay {
   constructor(exchange, epoch = 1) {
@@ -106,66 +125,132 @@ export class Relay {
     }
     throw Error("TIMEOUT");
   }
-  stage(p, bytes) {
+  session(p, current) {
+    const peer = this.open();
+    requireOk(
+      current &&
+        peer &&
+        peer.boardId === current.boardId &&
+        p.boardId === current.boardId,
+      "BOARD",
+    );
+    requireOk(
+      peer.epoch === this.epoch &&
+        peer.generation === p.generation &&
+        current.generation === p.generation,
+      "STALE",
+    );
+    requireOk(
+      peer.model === current.model &&
+        peer.protocol === 1 &&
+        peer.protocol === current.protocol &&
+        peer.capabilities === 255,
+      "PAIR",
+    );
+    requireOk(
+      peer.engine === version &&
+        peer.seedVersion === current.seedVersion &&
+        peer.rpVersion === current.rpVersion,
+      "VERSION",
+    );
+    if (p.target === "pair") {
+      const m = p.request.manifest;
+      requireOk(
+        m.model === peer.model &&
+          m.protocol === peer.protocol &&
+          m.generation > peer.generation &&
+          p.size === m.seedSize + m.rpSize,
+        "PAIR",
+      );
+    }
+    if (peer.pending != null) {
+      const claim = claimOf(p);
+      for (const key in claim)
+        requireOk(peer.pending[key] === claim[key], "STALE");
+      requireOk(
+        ["paused", "verifiedPaused"].includes(peer.pending.state),
+        "STATE",
+      );
+      const offset = peer.pending.nextOffset;
+      const size = p.target === "pair" ? p.request.manifest.seedSize : p.size;
+      requireOk(
+        Number.isInteger(offset) && offset >= 0 && offset <= size,
+        "RANGE",
+      );
+      requireOk(
+        peer.pending.state !== "verifiedPaused" || offset === size,
+        "STALE",
+      );
+    }
+    return peer;
+  }
+  checkSpace(peer, p) {
+    const needed = p.target === "pair" ? p.request.manifest.seedSize : p.size;
+    requireOk(
+      Number.isSafeInteger(peer.freeBytes) && peer.freeBytes >= needed,
+      "SIZE",
+    );
+  }
+  preflight(p, current) {
+    retryLink(() => {
+      const peer = this.session(p, current);
+      requireOk(!peer.pending, "BUSY");
+      this.checkSpace(peer, p);
+    });
+  }
+  cancel(p, current) {
+    retryLink(() => {
+      const peer = this.session(p, current);
+      if (!peer.pending) return;
+      const ack = this.command(7, {
+        boardId: p.boardId,
+        transferId: p.transferId,
+      });
+      requireOk(ack.offset === 0, "STALE");
+      requireOk(!this.session(p, current).pending, "BUSY");
+    });
+  }
+  stage(p, bytes, current, trust) {
     const pair = p.target === "pair";
     const image = bytes.subarray(pair ? p.request.manifest.rpSize : 0);
-    let failure;
-    for (let retry = 0; retry < 4; retry++) {
-      try {
-        let start = 0;
-        const peer = this.open();
-        requireOk(peer.boardId === p.boardId, "BOARD");
-        if (peer.pending) {
-          const {
-            target,
-            boardId,
-            slot,
-            transferId,
-            generation,
-            digest,
-            size,
-          } = p;
-          const claim = {
-            target,
-            boardId,
-            slot,
-            transferId,
-            generation,
-            digest,
-            size,
-          };
-          for (const k in claim)
-            requireOk(peer.pending[k] === claim[k], "STALE");
-          requireOk(
-            ["paused", "verifiedPaused"].includes(peer.pending.state),
-            "STATE",
-          );
-          start = this.command(8, claim).offset;
-          requireOk(start === peer.pending.nextOffset, "STALE");
-          requireOk(start <= image.length, "RANGE");
-          if (peer.pending.state === "verifiedPaused") {
-            requireOk(start === image.length, "STALE");
-            return;
-          }
-        } else
-          requireOk(
-            this.command(pair ? 13 : 3, p.request).offset === 0,
-            "STALE",
-          );
-        while (start < image.length) {
-          const chunk = image.subarray(start, start + 968);
-          const ack = this.command(4, chunk, start);
-          start += chunk.length;
-          requireOk(ack.offset === start, "STALE");
-        }
-        requireOk(this.command(5).offset === image.length, "PAIR");
-        return;
-      } catch (e) {
-        if (e.rejected || !["TIMEOUT", "CRC", "SEQUENCE"].includes(e.message))
-          throw e;
-        failure = e;
+    retryLink(() => {
+      let start = 0;
+      const peer = this.session(p, current);
+      if (pair) {
+        const r = p.request;
+        requireOk(
+          r.boardId === p.boardId &&
+            r.generation === p.generation &&
+            r.transferId === p.transferId &&
+            p.slot === null &&
+            bytes.length === p.size,
+          "PAIR",
+        );
+        requireOk(verifyRelease(r, current, trust) === p.digest, "SIGNATURE");
+        checkUpgrade(r.manifest, current);
+        checkImages(r.manifest, bytes);
       }
-    }
-    throw failure;
+      if (peer.pending) {
+        const claim = claimOf(p);
+        start = this.command(8, claim).offset;
+        requireOk(start === peer.pending.nextOffset, "STALE");
+        requireOk(start <= image.length, "RANGE");
+        if (peer.pending.state === "verifiedPaused") {
+          requireOk(start === image.length, "STALE");
+          return;
+        }
+      } else {
+        this.checkSpace(peer, p);
+        requireOk(this.command(pair ? 13 : 3, p.request).offset === 0, "STALE");
+      }
+      while (start < image.length) {
+        const chunk = image.subarray(start, start + 968);
+        const ack = this.command(4, chunk, start);
+        start += chunk.length;
+        requireOk(ack.offset === start, "STALE");
+      }
+      requireOk(this.command(5).offset === image.length, "PAIR");
+      return;
+    });
   }
 }

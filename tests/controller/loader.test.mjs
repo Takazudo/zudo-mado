@@ -28,6 +28,14 @@ const device = {
   rpVersion: "1.0.0",
   seedVersion: "1.0.0",
 };
+const seedHello = (epoch, changes = {}) => ({
+  ...device,
+  engine: "1.0.0",
+  capabilities: 255,
+  freeBytes: 2097152,
+  epoch,
+  ...changes,
+});
 const token = { boardId, transferId };
 const image = await compile(graph);
 const request = {
@@ -110,7 +118,7 @@ function syntheticRelay(exchange) {
     return exchange(bytes);
   });
 }
-async function fixture() {
+async function fixture(peer = {}) {
   const flash = new Flash();
   const entries = factory.map(({ bytes, ...item }, i) => {
     flash.provision(i, bytes);
@@ -119,19 +127,50 @@ async function fixture() {
   let now = 0,
     next,
     offset = 0;
-  const received = [];
+  const received = [],
+    commands = [];
+  let pending = null;
+  let os;
   const relay = syntheticRelay((bytes) => {
     const { seq, epoch, type, packet } = readSpiControl(bytes);
     const header = { seq, epoch };
     if (type === 9) return spiControl({ ...header, type: 8, packet: next });
-    if (packet.type === 3 || packet.type === 13) offset = received.length = 0;
+    commands.push(packet.type);
+    if (packet.type === 3 || packet.type === 13) {
+      assert.equal(pending, null);
+      offset = received.length = 0;
+      const r = decode(packet.payload);
+      pending = {
+        ...r,
+        target: r.manifest ? "pair" : "program",
+        slot: r.slot ?? null,
+        size: r.size ?? pair.length,
+        digest: r.digest ?? sha(json(r.manifest)),
+        state: "paused",
+      };
+      for (const k of ["manifest", "signature", "id", "version", "replace"])
+        delete pending[k];
+    }
+    if (packet.type === 5) pending.state = "verifiedPaused";
+    if (packet.type === 6 || packet.type === 7) {
+      assert.equal(decode(packet.payload).transferId, pending.transferId);
+      pending = null;
+      offset = 0;
+    }
     if (packet.type === 4) {
       assert.equal(packet.offset, offset);
       received.push(Buffer.from(packet.payload));
       offset += packet.payload.length;
     }
     next = { seq: packet.seq, type: 15, offset };
-    if (packet.type === 1) next.payload = json({ boardId, generation });
+    if (packet.type === 1)
+      next.payload = json(
+        seedHello(epoch, {
+          generation: os.state.generation,
+          pending: pending ? { ...pending, nextOffset: offset } : null,
+          ...peer,
+        }),
+      );
     return spiControl({ ...header, type: 9 });
   });
   const options = {
@@ -142,7 +181,7 @@ async function fixture() {
     trust: new Map([["ephemeral", publicKey]]),
     clock: () => now,
   };
-  const os = new Supervisor(options);
+  os = new Supervisor(options);
   await os.boot();
   assert.equal(os.phase, "recovery");
   await os.factoryReset();
@@ -198,6 +237,7 @@ async function fixture() {
     stage,
     hello,
     received,
+    commands,
     relay,
     advance: (n) => {
       now += n;
@@ -466,7 +506,7 @@ test("Seed resume after lost ACK restarts at the inner durable offset", () => {
         break;
       case 1:
         ack.payload = json({
-          boardId,
+          ...seedHello(epoch),
           pending: drop ? null : { ...claim, state: "paused", nextOffset: 968 },
         });
         break;
@@ -480,7 +520,7 @@ test("Seed resume after lost ACK restarts at the inner durable offset", () => {
     }
     return spiControl({ type: 9, epoch, seq });
   });
-  relay.stage({ ...claim, request }, data);
+  relay.stage({ ...claim, request }, data, device);
   assert.deepEqual(offsets, [0, 968, 1936]);
 });
 
@@ -517,4 +557,172 @@ test("a command rejection is terminal even if the inner code resembles link loss
     /TIMEOUT/,
   );
   assert.equal(exchanges, 2);
+});
+
+test("pair validates Seed before RP erase and again before Seed writes", async () => {
+  const peer = {};
+  const { os, send, stage, flash, commands } = await fixture(peer);
+  const initial = flash.wear.slice();
+  for (const [k, v, error] of [
+    ["boardId", "foreign", "BOARD"],
+    ["model", "other", "PAIR"],
+    ["protocol", 2, "PAIR"],
+    ["generation", 8, "STALE"],
+    ["generation", 10, "STALE"],
+    ["engine", "2.0.0", "VERSION"],
+    ["rpVersion", "1.0.1", "VERSION"],
+    ["seedVersion", "0.9.0", "VERSION"],
+    ["capabilities", 0, "PAIR"],
+    ["freeBytes", seed.length - 1, "SIZE"],
+    ["epoch", 0, "STALE"],
+  ]) {
+    peer[k] = v;
+    await send(13, release(), 0, error);
+    delete peer[k];
+    assert.equal(os.phase, "idle");
+    assert.deepEqual(flash.wear, initial);
+  }
+  await send(13, release());
+  await stage(pair);
+  peer.protocol = 2;
+  await send(5, null, 0, "PAIR");
+  assert.equal(os.phase, "rollback");
+  assert.ok(commands.length && commands.every((n) => n === 1));
+});
+test("truncated VERIFY rolls back persistently before any Seed writes", async () => {
+  const { os, send, commands } = await fixture();
+  await send(3, request);
+  await send(4, image.slice(0, 31));
+  await send(5, null, 0, "TRUNCATED");
+  assert.equal(os.phase, "rollback");
+  await os.boot();
+  assert.equal(os.phase, "rollback");
+  assert.equal(os.state.pending, null);
+  assert.ok(os.thru && os.muted && !commands.length);
+});
+test("verified CANCEL releases both spares and preserves a fresh transfer", async () => {
+  const { os, send, stage, commands } = await fixture();
+  await send(3, request);
+  await stage();
+  await send(5);
+  await send(7, token);
+  assert.equal(commands.filter((n) => n === 7).length, 1);
+  assert.equal(os.phase, "idle");
+  await send(3, { ...request, transferId: "a13" });
+  await stage();
+  await send(5);
+  assert.equal(os.phase, "verified");
+});
+test("CANCEL survives lost reply, disconnect and power before local completion", async () => {
+  for (const before of [true, false]) {
+    const { os, send, stage, relay, commands, hello } = await fixture();
+    await send(3, request);
+    await stage();
+    await send(5);
+    os.disconnect();
+    await hello();
+    const original = relay.exchange;
+    let lost = false;
+    relay.exchange = (b) => {
+      if (lost) return null;
+      if (b[3] === 7 && b[35] === 7) {
+        lost = true;
+        if (!before) original(b);
+        return null;
+      }
+      return original(b);
+    };
+    await send(7, token, 0, "TIMEOUT");
+    assert.ok(lost && os.thru && os.muted);
+    await os.boot();
+    assert.equal(os.phase, "rollback");
+    relay.exchange = original;
+    await hello();
+    assert.equal(commands.filter((n) => n === 7).length, 1);
+    assert.equal(os.state.pending, null);
+    await send(12, { boardId, slot: 0, digest: factory[0].digest });
+    await send(3, { ...request, generation: 10, transferId: "a13" });
+    await stage();
+    await send(5);
+    assert.equal(os.phase, "verified");
+  }
+});
+
+test("relay binds PAIR to the signed manifest, current versions and actual image bytes", async () => {
+  const { relay, commands } = await fixture();
+  const trust = new Map([["ephemeral", publicKey]]);
+  const candidate = (r) => ({
+    ...token,
+    generation,
+    slot: null,
+    target: "pair",
+    size: pair.length,
+    digest: sha(json(r.manifest)),
+    request: r,
+  });
+  const p = candidate(release());
+  assert.throws(() => relay.stage(p, pair, device), /SIGNATURE/);
+  assert.throws(
+    () => relay.stage({ ...p, digest: "a".repeat(64) }, pair, device, trust),
+    /SIGNATURE/,
+  );
+  assert.throws(
+    () =>
+      relay.stage(
+        candidate(release({ engineMin: "1.1.0" })),
+        pair,
+        device,
+        trust,
+      ),
+    /VERSION/,
+  );
+  assert.throws(
+    () =>
+      relay.stage(
+        candidate(release({ rpVersion: "1.0.0" })),
+        pair,
+        device,
+        trust,
+      ),
+    /VERSION/,
+  );
+  assert.throws(
+    () =>
+      relay.stage(
+        candidate({ ...release(), transferId: "other" }),
+        pair,
+        device,
+        trust,
+      ),
+    /PAIR/,
+  );
+  assert.throws(
+    () => relay.stage(p, Buffer.alloc(pair.length), device, trust),
+    /DIGEST/,
+  );
+  assert.ok(commands.every((n) => n === 1));
+});
+test("mismatched Seed spare stays untouched during cancel reconciliation", async () => {
+  const peer = {};
+  const { os, send, stage, commands, hello } = await fixture(peer);
+  await send(3, request);
+  await stage();
+  await send(5);
+  peer.pending = {
+    ...request,
+    transferId: "other",
+    state: "verifiedPaused",
+    target: "program",
+    nextOffset: image.length,
+  };
+  await send(7, token, 0, "STALE");
+  await send(6, token, 0, "BUSY");
+  os.disconnect();
+  assert.equal((await hello()).pending.state, "verifiedPaused");
+  assert.ok(
+    os.thru && os.muted && !commands.includes(7) && !commands.includes(6),
+  );
+  delete peer.pending;
+  await send(7, token);
+  assert.equal(os.phase, "idle");
 });
