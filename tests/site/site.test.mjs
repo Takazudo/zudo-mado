@@ -131,6 +131,10 @@ async function matrix(browser, site, comparison) {
         );
         assert(contrast(border, styles[0][0]) >= 3);
         const box = await page.locator("canvas").boundingBox();
+        assert.deepEqual(
+          await page.locator("canvas").evaluate((e) => [e.width, e.height]),
+          [64, 32],
+        );
         assert.equal(box.width, box.height * 2);
         const cta = await page.locator(".primary").boundingBox();
         assert(cta.y + cta.height <= height);

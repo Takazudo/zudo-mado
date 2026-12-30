@@ -117,7 +117,7 @@ export async function serve(dir, port = 0) {
   );
   return server;
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dir = resolve(".build/site");
   await bundle(dir);
   if (process.argv.includes("--serve")) {
