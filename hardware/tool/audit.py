@@ -7,13 +7,27 @@ import sys
 from fractions import Fraction as F
 from pathlib import Path
 
+if not __debug__:
+    raise RuntimeError('I/O audit requires active assertions')
+sys.dont_write_bytecode = True
+from assignments import verify_contacts, verify_macros, verify_io
+
 root = Path(sys.argv[1])
 with (root / 'pins.tsv').open() as table:
-    rows = list(csv.DictReader(table, delimiter='\t'))
+    reader = csv.DictReader(table, delimiter='\t')
+    assert len(reader.fieldnames) == len(set(reader.fieldnames)), 'duplicate TSV field'
+    rows = list(reader)
 pins = {(p['refdes'], p['pin']): p for p in rows}
 assert len(pins) == len(rows)
-io = json.loads((root / 'io.json').read_text())
-assert io['version'] == 1
+
+def unique_keys(items):
+    fields = dict(items)
+    assert len(fields) == len(items), 'duplicate JSON key'
+    return fields
+
+io = json.loads((root / 'io.json').read_text(), object_pairs_hook=unique_keys)
+assert set(io) == {'version', 'clocks', 'dma', 'lanes', 'openTerminals'}
+assert type(io['version']) is int and io['version'] == 1
 for part, n in [('U1', 80), ('U2', 80), ('U3', 40), ('U4', 20), ('U5', 20), ('U6', 40)]:
     expected = {str(i) for i in range(1, n + 1)}
     if part == 'U1':
@@ -22,12 +36,6 @@ for part, n in [('U1', 80), ('U2', 80), ('U3', 40), ('U4', 20), ('U5', 20), ('U6
 for p in rows:
     assert all(p.values())
     assert (p['net'] == '-') == (p['role'] == 'NC')
-
-counts = Counter(p['net'] for p in rows if p['role'] != 'NC')
-assert io['openTerminals'] == {
-    p['net']: p['refdes'] + '.' + p['pin'] for p in rows if counts[p['net']] == 1
-}
-assert io['openTerminals']['HOST_ENABLE'] == 'U3.12'
 
 def check(ref, number, **fields):
     actual = pins[ref, str(number)]
@@ -39,7 +47,7 @@ macros = {}
 for line in (root / 'pins.h').read_text().splitlines():
     if line == '#pragma once':
         continue
-    match = re.fullmatch(r'#define (MADO_\w+) ([0-9]+)', line)
+    match = re.fullmatch(r'#define (MADO_\w+) (0|[1-9][0-9]*)', line)
     assert match and match[1] not in macros, line
     macros[match[1]] = int(match[2])
 
@@ -147,4 +155,14 @@ assert F(c['sys'],c['adcDiv'])==13500000
 assert F(c['sys'],c['hubDiv'])==9000000
 assert [io['dma'][k][2] for k in
         'ADC_RX ADC_TX PANEL_RGB PANEL_ROW BRIDGE_RX BRIDGE_TX STORE_RX STORE_TX'.split()]==[4,0,8,9,25,24,27,26]
+verify_contacts(pins)
+verify_macros(macros)
+verify_io(io)
+counts = Counter(p['net'] for p in rows if p['role'] != 'NC')
+assert io['openTerminals'] == {
+    p['net']: p['refdes'] + '.' + p['pin'] for p in rows if counts[p['net']] == 1
+}
+assert io['openTerminals']['HOST_ENABLE'] == 'U3.12'
+
+print(f'Independent assignments matched {len(pins)} contacts and {len(macros)} macros')
 print('Package enumeration and independent cycle budgets OK')

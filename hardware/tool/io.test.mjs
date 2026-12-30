@@ -58,16 +58,29 @@ test("IO v1 exports match the author table and independent package audit", () =>
       static_assert(MADO_SEED_PLL2_RGE == 3 && MADO_SEED_HSE / MADO_SEED_PLL2_M == 16000000);`,
   });
 });
-test("independent audit rejects changed USB, control and clock assignments", (t) => {
+test("independent v1 audit covers each contact field, macro, DMA role, lane and clock", () => {
+  const result = execFileSync("python3", ["-B", "hardware/tool/mutations.py"], {
+    encoding: "utf8",
+  });
+  assert.match(
+    result,
+    /Rejected 7490 field mutations, 637 connector swaps, 104 macro changes, 24 DMA tuple changes/,
+  );
+  console.log(result.trim());
+});
+test("independent audit rejects changed USB, control, clock, ADC and panel assignments", (t) => {
   mkdirSync(".build", { recursive: true });
   const dir = mkdtempSync(".build/H-io-");
   t.after(() => rmSync(dir, { recursive: true }));
   const files = outputs();
-  function reject(file, mutate, diagnostic) {
+  function reject(file, mutate, diagnostic, companion = {}) {
     const changed = mutate(files[file]);
     assert.notEqual(changed, files[file]);
     for (const [name, data] of Object.entries(files))
-      writeFileSync(dir + "/" + name, name === file ? changed : data);
+      writeFileSync(
+        dir + "/" + name,
+        name === file ? changed : (companion[name] ?? data),
+      );
     const result = spawnSync("python3", ["hardware/tool/audit.py", dir], {
       encoding: "utf8",
     });
@@ -75,7 +88,7 @@ test("independent audit rejects changed USB, control and clock assignments", (t)
     assert.match(result.stderr, diagnostic);
   }
   // Mutate the exported table without involving its author or changing the row count.
-  function changeRows(changes, diagnostic) {
+  function changeRows(changes, diagnostic, companion) {
     reject(
       "pins.tsv",
       (tsv) => {
@@ -93,8 +106,60 @@ test("independent audit rejects changed USB, control and clock assignments", (t)
         return [header, ...rows].map((row) => row.join("\t")).join("\n") + "\n";
       },
       diagnostic,
+      companion,
     );
   }
+  // Even a coherent re-export of the wrong assignment must fail.
+  const swappedAdc = files["pins.h"]
+    .replace("ADC_SCLK 6", "ADC_SCLK 8")
+    .replace("ADC_CONVST 8", "ADC_CONVST 6");
+  changeRows(
+    [
+      ["U1.3", "firmware", "ADC_CONVST"],
+      ["U1.6", "firmware", "ADC_SCLK"],
+    ],
+    /AssertionError: .*U1.*3.*firmware/,
+    { "pins.h": swappedAdc },
+  );
+  reject("pins.h", () => swappedAdc, /AssertionError: .*MADO_RP_GPIO_ADC_SCLK/);
+  changeRows(
+    [
+      ["U1.3", "net", "ADC_CONVST"],
+      ["U1.6", "net", "ADC_SCLK"],
+    ],
+    /AssertionError: .*U1.*3.*net/,
+  );
+  changeRows([["U1.3", "role", "in"]], /AssertionError: .*U1.*3.*role/);
+  changeRows([["U2.62", "role", "out"]], /AssertionError: .*U2.*62.*role/);
+  changeRows([["U1.1", "dma", "ADC_TX"]], /AssertionError: .*U1.*1.*dma/);
+  changeRows(
+    [["U3.10", "dma", "DMA2_Stream2"]],
+    /AssertionError: .*U3.*10.*dma/,
+  );
+  const grounded = JSON.parse(files["io.json"]);
+  grounded.openTerminals.PD_CC1 = "U6.28";
+  changeRows([["JPD.A5", "net", "DGND"]], /AssertionError: .*JPD.*A5.*net/, {
+    "io.json": JSON.stringify(grounded),
+  });
+  changeRows(
+    [
+      ["JLED.1", "pin", "2"],
+      ["JLED.2", "pin", "1"],
+    ],
+    /AssertionError: .*JLED.*1.*name/,
+  );
+  reject(
+    "io.json",
+    (s) => {
+      const io = JSON.parse(s);
+      [io.dma.ADC_RX[1], io.dma.ADC_TX[1]] = [
+        io.dma.ADC_TX[1],
+        io.dma.ADC_RX[1],
+      ];
+      return JSON.stringify(io);
+    },
+    /AssertionError: dma/,
+  );
   changeRows(
     ["A4", "A9", "B4", "B9"].flatMap((pin) =>
       ["net", "domain"].map((key) => ["JDATA." + pin, key, "PD_VBUS"]),
