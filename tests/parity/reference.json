@@ -13,12 +13,12 @@
     "dspBytes": 524288,
     "actions": 4
   },
-  "peak": 0.9527124166488647,
+  "peak": 0.9385954141616821,
   "maxError": 0,
   "held": 0,
   "drops": 0,
   "warnings": [],
-  "audio": "d17f0b9e6ee7f8a2dfb26e918ef2eb2806b08c5ad1ee026ba3c027093887e578",
+  "audio": "c1a764f02db29d67e5ad6cca25117d375a2b403f1f1ffdc8584a4f0f3f53a223",
   "events": "a9563c3051915fc186e25476c6032128760526d4d75ab365befe02ff89399cc8",
   "pixels": [
     "1b027bb4230cefa8bc1b4109f39a00dfd27ca85d9691255d13066d726f18ed3c",

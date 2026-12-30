@@ -31,7 +31,8 @@ test("A/B, signed mV, pulse, turn, push, clock, overlapping MIDI and THRU stop",
   );
   assert.ok(audio[0] > 0 && audio[1] < 0);
   assert.equal(audio[36000], 0);
-  assert.ok(summary.peak > 0.2);
+  assert.ok(Math.abs(summary.peak - baseline.peak) <= 0.00002);
+  assert.equal(summary.audio, baseline.audio);
   assert.deepEqual(summary.pixels, baseline.pixels);
   assert.deepEqual(summary.usage, baseline.usage);
   assert.equal(summary.events, baseline.events);
