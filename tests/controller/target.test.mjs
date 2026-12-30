@@ -190,5 +190,11 @@ import { joint } from "./joint.mjs";
 test("independent SPI sequences, delayed HELLO, queued POLL and first RESULT", async () => {
   assert.ok(dir);
   await joint(dir);
-  if (existsSync("firmware/engine")) await joint(dir, "firmware/engine");
+  if (existsSync("firmware/engine")) {
+    assert.ok(
+      existsSync("firmware/engine/bridge.hpp"),
+      "assembled E must supply Bridge",
+    );
+    await joint(dir, "firmware/engine");
+  }
 });

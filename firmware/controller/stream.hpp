@@ -49,7 +49,7 @@ struct Stream {
   void consume(Link &link) {
     if (hasReply)
       link.received(rx[active ^ 1], accumulated);
-    hasReply = tx[active].type != 6;
+    hasReply = link.error == Ok && tx[active].type != 6;
   }
   Packet &sensor(Link &link) {
     auto &next = tx[active ^ 1];

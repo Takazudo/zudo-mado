@@ -197,8 +197,6 @@ static void prepare(unsigned read) {
   stream.consume(linkState);
   if (!linkState.ready) {
     discardInput();
-    if (linkState.error != Ok)
-      stream.hasReply = false;
     stream.control(linkState);
     return;
   }

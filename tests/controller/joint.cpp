@@ -8,6 +8,7 @@
 #endif
 using controller::Link;
 using controller::Packet;
+#include "startup.hpp"
 
 struct Peer {
 #ifdef WITH_ENGINE
@@ -191,6 +192,9 @@ int main(int argc, char **) {
          rp.display.received >= 2);
 #endif
   pipelined();
+#if defined(WITH_ENGINE) && __has_include("bridge.hpp")
+  bridgeMatrix();
+#endif
   printf("HELLO 0, POLL 1..6, delayed HELLO 406, POLL 407..408, 300 RESULT, "
          "lead 32, THRU\n");
 }

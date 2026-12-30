@@ -200,6 +200,115 @@ static void displayOwnership() {
     assert(d.back != f.reading);
   }
 }
+static void rolloverTest() {
+  auto stale = readPacket("result");
+  Link link;
+  link.hello(stale.epoch, stale.sequence, stale.sample);
+  auto corrupt = stale;
+  corrupt.checksum ^= 1;
+  assert(!link.result(corrupt) && link.error == Crc);
+  uint32_t seq = 82;
+  auto nack = link.nack(seq++);
+  link.error = Ok;
+  assert(nack.sequence == 82 && nack.type == 6 && nack.epoch == stale.epoch);
+  auto hello = link.greeting(seq);
+  assert(hello.sequence == 0 && hello.epoch == stale.epoch + 1);
+  auto poll = link.greeting(seq);
+  assert(poll.type == 9 && poll.sequence == 1 && poll.epoch == hello.epoch);
+  auto pending = link;
+  const auto current = link.epoch;
+  assert(!link.acceptHello(stale));
+  assert(!link.ready && link.attempts == 2 && link.epoch == current &&
+         link.sessions == 1);
+  assert(link.next == stale.sample && !link.slices && !link.display.tiles &&
+         !link.midi.count);
+  assert(!link.acceptHello(poll)); // deliberately unsealed
+  assert(link.error == Crc);
+  link = pending;
+  assert(!link.acceptHello(corrupt) && link.error == Crc);
+  for (unsigned epoch : {current, current + 1, current - 2}) {
+    link = pending;
+    auto wrong = stale;
+    wrong.epoch = epoch;
+    wrong.seal();
+    assert(!link.acceptHello(wrong) && link.error == Format && !link.ready);
+  }
+  link = pending;
+  for (unsigned n = 2; n <= 5; n++) {
+    assert(!link.acceptHello(stale) && link.attempts == n);
+    link.greeting(seq);
+  }
+  assert(!link.acceptHello(stale) && link.error == Format);
+  link = pending;
+  assert(!link.acceptHello(stale));
+  poll.seal();
+  assert(!link.acceptHello(poll) && link.attempts == 2);
+  hello.sequence = 90;
+  hello.seal();
+  assert(link.acceptHello(hello) && link.ready && link.expected == 91 &&
+         link.reserveSensor() == 32);
+  assert(!link.result(stale) && link.error == Epoch);
+}
+static void startupPollTest() {
+  auto makePoll = [](const Link &link) {
+    Packet p;
+    p.type = 9;
+    p.sequence = link.expected;
+    p.epoch = link.epoch;
+    p.caps = 0;
+    p.seal();
+    return p;
+  };
+  auto result = [](Link &link, unsigned flags = 1) {
+    Packet p;
+    p.type = 3;
+    p.flags = flags;
+    p.sequence = link.expected;
+    p.epoch = link.epoch;
+    p.sample = link.next;
+    p.seal();
+    assert(link.result(p));
+  };
+  for (unsigned count = 0; count <= 4; count++) {
+    Link l;
+    l.hello(1, 408, 0);
+    for (unsigned i = 0; i < count; i++)
+      assert(l.result(makePoll(l)));
+    auto before = l;
+    result(l);
+    auto poll = makePoll(l);
+    if (count != 3) {
+      assert(!l.result(poll) && !l.ready);
+      continue;
+    }
+    auto first = l;
+    for (int k = 0; k < 4; k++) {
+      auto bad = poll;
+      if (k == 0)
+        bad.epoch++;
+      if (k == 1)
+        bad.sequence++;
+      if (k == 2)
+        bad.mv[0][0] = 1;
+      bad.seal();
+      if (k == 3)
+        bad.checksum ^= 1;
+      l = first;
+      assert(!l.result(bad) && !l.ready);
+    }
+    result(before, 4);
+    assert(!before.result(poll) && !before.ready);
+    l = first;
+    assert(l.result(poll) && l.next == 16 && l.slices == 1 &&
+           l.expected == poll.sequence + 1);
+    auto repeat = l;
+    assert(!repeat.result(makePoll(repeat)) && !repeat.ready);
+    result(l);
+    assert(l.slices == 2 && l.next == 32 && !l.result(makePoll(l)) && !l.ready);
+    result(first);
+    assert(!first.result(makePoll(first)) && !first.ready);
+  }
+}
 static void linkTest() {
   Link l;
   uint32_t seq = 0;
@@ -384,6 +493,8 @@ int main() {
   panelBalance();
   staleTest();
   displayOwnership();
+  rolloverTest();
+  startupPollTest();
   linkTest();
   stress();
   bootTest();

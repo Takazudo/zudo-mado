@@ -438,6 +438,7 @@ void Link::stop(LinkError e) {
   if (display.tiles)
     display.dropped++;
   display.tiles = 0;
+  draining = ready;
   ready = false;
   attempts = 0;
   error = e;
@@ -446,6 +447,8 @@ void Link::stop(LinkError e) {
 Packet Link::greeting(uint32_t &seq) {
   // The slave can only echo a newly received epoch on a subsequent exchange.
   if (!attempts || attempts == 3000) {
+    if (attempts)
+      draining = false;
     ++epoch;
     ++sessions;
     attempts = seq = 0;
@@ -473,6 +476,11 @@ bool Link::acceptHello(const Packet &p) {
   return helloBody(p);
 }
 bool Link::helloBody(const Packet &p) {
+  // Seed re-arms DMA before its callback retires our NACK. Drain only the
+  // previous session's queued results, never their samples, events or tiles.
+  if (draining && attempts <= 5 && p.epoch == epoch - 1 && p.type == 3 &&
+      !memcmp(p.magic, "ZM\1", 3))
+    return false;
   if (p.type == 9) {
     Packet poll{};
     poll.sequence = p.sequence;
@@ -504,6 +512,8 @@ void Link::hello(uint32_t session, uint32_t seq, uint64_t first) {
   expected = seq;
   next = first;
   ready = true;
+  draining = false;
+  startup = Initial;
   error = Ok;
   missed = slices = 0;
   drift = 0;
@@ -541,7 +551,11 @@ static bool blank(const uint8_t *data, unsigned n) {
   return !any;
 }
 bool Link::resultBody(const Packet &p) {
-  if (p.type == 9 && !slices) {
+  // A 32-frame callback can first consume POLL + SENSOR, producing just
+  // one RESULT. Its fourth startup POLL then falls between RESULT 0 and 1.
+  if (p.type == 9 && startup != Closed) {
+    if (startup == Split)
+      startup = Closed;
     Packet poll{};
     poll.sequence = expected;
     poll.epoch = epoch;
@@ -554,6 +568,8 @@ bool Link::resultBody(const Packet &p) {
     ++expected;
     return true;
   }
+  if (startup == Split)
+    startup = Closed;
   if (memcmp(p.magic, "ZM\1", 3) || p.type != 3 || p.count > 29 ||
       p.caps != 255 || p.sample > UINT64_MAX - 64 || (p.flags & ~23) ||
       !(p.flags & 7) || ((p.flags & 7) & ((p.flags & 7) - 1))) {
@@ -599,6 +615,8 @@ bool Link::resultBody(const Packet &p) {
     stop(Format);
     return false;
   }
+  startup =
+      startup == Initial && priming == 3 && (p.flags & 7) == 1 ? Split : Closed;
   missed = sessions = 0;
   expected++;
   if (++slices % 128 == 0) {

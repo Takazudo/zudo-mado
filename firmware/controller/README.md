@@ -39,12 +39,16 @@ Core 0 samples the active-low controls on the first slice after each 1 ms bounda
 
 Under THRU, send one HELLO at local sequence 0. Keep its epoch while clocking POLLs. A canonical POLL armed before the exchange may still carry the old epoch. It conveys no state. Validate the delayed HELLO against the requested epoch and start tracking the peer counter from its sequence + 1. After 3000 unanswered exchanges at nominal cadence or a link failure, start a new epoch, up to three retries. Recheck elapsed time separately when integrating a stalled bus.
 
-Send the first sensor block for HELLO sample + 32. Advance by 16 per transmitted sensor. Before the first RESULT, consume at most four correctly sequenced POLLs without advancing the expected return sample. This local startup bound covers two pre-armed polls in the regression. Once results start, a POLL is a fault. In stopped mode start inner HELLO at sequence 0 only after the outer handshake. Keep the outer counters advancing through CONTROL, POLL and REPLY.
+Send the first sensor block for HELLO sample + 32. Advance by 16 per transmitted sensor. Allow at most four canonical, consecutive-sequence startup POLLs without advancing the return sample. With 32-frame callbacks the first batch can contain the last POLL and the first SENSOR. Seed produces only one RESULT, so its DMA may arm one empty slot before the next batch. Only after exactly three startup POLLs and a first THRU RESULT may the fourth POLL immediately follow that RESULT. Close this window on the next packet. Steady-state POLLs, wrong counters, epoch mismatches or malformed padding fault the stream.
+
+After a live receive fault, the next HELLO can cross a RESULT already queued by Seed. During the first five greeting transmissions (one armed packet plus four queue entries), discard CRC-valid RESULT envelopes from the immediately previous epoch. This consumes the existing greeting budget. Never use the stale sample, events or pixels. A timeout, another fault or acceptance of the matching HELLO ends this drain window.
+
+In stopped mode start inner HELLO at sequence 0 only after the outer handshake. Keep the outer counters advancing through CONTROL, POLL and REPLY.
 
 The O suite always checks the queued exchange order. When firmware/engine is assembled it also builds the real E host endpoint with K. To reproduce the separate [E draft](https://github.com/Takazudo/zudo-mado/pull/38) check from the O branch with the pinned tools, use a disposable copy of E only.
 
 ```sh
-peer=d5485c24eb0b1ea57d69d989cdfd30eaeb355311
+peer=9d10547ee058288bb626989d3fa56fbe58f578bd
 git fetch origin "$peer"
 git diff --exit-code HEAD "$peer" -- packages sdk hardware contracts
 probe=$(mktemp -d "$PWD/.build/peer.XXXXXX")
@@ -53,7 +57,11 @@ ln -s "$PWD"/{packages,sdk,hardware,contracts} "$probe/"
 MADO_BUILD_DIR="$probe" node tests/controller/joint.mjs "$probe/firmware/engine"
 ```
 
-The synthetic slave re-arms before the codec callback. With its initial sequence 400, RP sends HELLO 0 then POLLs 1…6. Seed returns HELLO 406, POLLs 407…408, then RESULT 409 at sample 0. The test checks 300 results across two drift windows. The target pipeline also runs with one extra POLL 7 in flight while retiring HELLO 406, three startup POLLs, 300 results and a forced CRC fault. Repeat the same command with peer=ebb1c34b2a40341c351d4f9b51e9494d3cb788eb for the revised E endpoint. A separate 31-exchange program trial reaches provisional health under THRU. A fresh run verifies a12, cancels it and verifies a13. This covers queued startup and volatile transfer only. Final commit confirmation across reboot, PAIR support on Seed, conflicting encoder consent and panic gestures, and the MIX amount need joint agreement. No new wire fields are assumed.
+The synthetic slave re-arms before the codec callback. With its initial sequence 400, RP sends HELLO 0 then POLLs 1…6. Seed returns HELLO 406, POLLs 407…408, then RESULT 409 at sample 0. The test checks 300 results across two drift windows. The target pipeline also runs with one extra POLL 7 in flight while retiring HELLO 406, three startup POLLs, 300 results and a forced CRC fault. Repeat the same command with peer=ebb1c34b2a40341c351d4f9b51e9494d3cb788eb for the earlier E endpoint.
+
+The actual E Bridge test uses the same Stream buffer ownership and delayed receive as main.cpp. It runs immediate and pipelined paths for 16 frames and both 32-frame callback phases, with service delays of 0, 3, 5, 17, 31 and 91 exchanges. Six CRC placements (80…85) in each pipelined callback configuration check one NACK, exactly one replacement epoch and 300 recovered results. The phase-zero 32-frame trace with delay 3 accepts HELLO at 7, RESULT at 11, POLL at 12 and RESULT at 13. With 16 frames and a CRC fault at 80, NACK leaves at 82, HELLO at 83 and stale RESULT is discarded at 84. Both traces failed with FORMAT on 201a96c1.
+
+A separate 31-exchange program trial reaches provisional health under THRU. A fresh run verifies a12, cancels it and verifies a13. This covers queued startup and volatile transfer only. Final commit confirmation across reboot, PAIR support on Seed, conflicting encoder consent and panic gestures, and the MIX amount need joint agreement. No new wire fields are assumed.
 
 ## Capacity model for B review
 
@@ -74,7 +82,7 @@ Candidates only, independent of footprints. [Winbond W25Q64JV](https://www.winbo
 |SPI1|0x1200000|0x1400000|64 rotating 32768-byte inventory snapshots|
 |SPI1|0x1400000|0x2000000|49152 rotating 256-byte DATA records|
 
-The standalone ELF uses SDK default XIP at 0x10000000. Its measured link span is 56104 bytes, main SRAM ending at 0x200097dc exclusive (38876 bytes), plus 4096 bytes per stack in SCRATCH_X and SCRATCH_Y. Linkage excludes the JS host supervisor, final bootloader, factory content and E image. [E's provisional builds](https://github.com/Takazudo/zudo-mado/blob/d5485c24eb0b1ea57d69d989cdfd30eaeb355311/firmware/engine/README.md) report 182236 and 182284 bytes, each within the proposed Seed staging allowance. A relocated A/B link, final image sizes and protected recovery partitions require E and B agreement.
+The standalone ELF uses SDK default XIP at 0x10000000. Its measured link span is 56328 bytes, main SRAM ending at 0x200097dc exclusive (38876 bytes), plus 4096 bytes per stack in SCRATCH_X and SCRATCH_Y. Linkage excludes the JS host supervisor, final bootloader, factory content and E image. [E's provisional builds](https://github.com/Takazudo/zudo-mado/blob/d5485c24eb0b1ea57d69d989cdfd30eaeb355311/firmware/engine/README.md) report 182236 and 182284 bytes, each within the proposed Seed staging allowance. A relocated A/B link, final image sizes and protected recovery partitions require E and B agreement.
 
 ## Journal and update decisions
 

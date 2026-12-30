@@ -129,6 +129,8 @@ struct Link {
   bool received(const Packet &, uint32_t accumulated);
 
 private:
+  bool draining = false;
+  enum Startup { Initial, Split, Closed } startup = Closed;
   bool helloBody(const Packet &);
   bool resultBody(const Packet &);
 };
