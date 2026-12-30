@@ -2,6 +2,7 @@
 from collections import Counter
 import csv
 import json
+import re
 import sys
 from fractions import Fraction as F
 from pathlib import Path
@@ -33,6 +34,41 @@ def check(ref, number, **fields):
     for key, value in fields.items():
         assert actual[key] == value, (ref, number, key, value, actual[key])
 
+# Parse the exported definitions separately from both the TSV and its author.
+macros = {}
+for line in (root / 'pins.h').read_text().splitlines():
+    if line == '#pragma once':
+        continue
+    match = re.fullmatch(r'#define (MADO_\w+) ([0-9]+)', line)
+    assert match and match[1] not in macros, line
+    macros[match[1]] = int(match[2])
+
+def macro(name, value):
+    assert macros.get(name) == value, (name, value, macros.get(name))
+
+# Seed3 tables 1–3, followed by the independent project assignment on D11–14.
+for d, label, role in [(11, 'HOST_ENABLE', 'out'), (12, 'HOST_FAULT_N', 'in'),
+                       (13, 'RELAY_ACTIVE', 'out'), (14, 'HOST_VBUS_SENSE', 'in')]:
+    check('U3', d+1, part='Daisy-Seed3', role=role, net=label, firmware=label,
+          domain='SEED3V3D', mcu='STM32H750', af='GPIO')
+    macro('MADO_SEED_D_' + label, d)
+
+# GCT USB4105 has duplicated contacts for both plug orientations. JPD is power only.
+for side in ['A', 'B']:
+    for n in ['4', '9']:
+        for ref, rail in [('JDATA', 'DATA_VBUS'), ('JPD', 'PD_VBUS')]:
+            check(ref, side+n, part='USB4105', name='VBUS', net=rail, domain=rail, role='contact')
+    for n, line in [('6', 'DP'), ('7', 'DM')]:
+        check('JDATA', side+n, part='USB4105', name=line, net='DATA_'+line,
+              domain='DATA_USB', role='contact', mcu='RP2350B')
+        check('JPD', side+n, part='USB4105', name=line, net='-', role='NC', domain='PD_USB')
+for n in [23, 24, 25, 32, 33]:
+    check('U6', n, name='VBUS_IN' if n < 26 else 'VBUS', net='PD_VBUS', domain='PD_VBUS')
+check('JHOST', 1, net='VBUS_HOST', domain='SWITCHED5V')
+for ref, line in [('RUSB0', 'DP'), ('RUSB1', 'DM')]:
+    check(ref, 1, part='RC0805FR-0727RL', name='device', net='RP_USB_'+line, domain='USB3V3')
+    check(ref, 2, part='RC0805FR-0727RL', name='connector', net='DATA_'+line, domain='DATA_USB')
+
 # RP2350 release 9 tables 1674 through 1679 in package order.
 rp = """4 5 6 7 IOVDD 8 9 10 11 DVDD 12 13 14 15 IOVDD 16 17 18 19 20
 21 22 23 IOVDD 24 25 26 27 IOVDD XIN XOUT DVDD SWCLK SWDIO RUN 28 29 30 31 32
@@ -53,7 +89,8 @@ for rp_pin, seed_pin, signal, direction in [(77,10,'MISO','out'),(78,8,'CS_N','i
     check('U1', rp_pin, net=label, role='in' if direction=='out' else 'out')
     check('U3', seed_pin, net=label, role=direction)
 for pin, signal in [(36, 'DM'), (37, 'DP')]:
-    check('U3', pin, net='HOST_'+signal, af='AF12_USB_HS_'+signal)
+    check('U3', pin, net='HOST_'+signal, af='AF12_USB_HS_'+signal, firmware='HOST_'+signal)
+    macro('MADO_SEED_D_HOST_'+signal, pin-7)
     check('JHOST', pin-34, net='HOST_'+signal)
     check('U1', pin+30, net='RP_USB_'+signal)
 for port in ['IN','OUT']:
@@ -88,7 +125,19 @@ assert c['sys']==c['peri']==c['xosc']*108//6//2==108000000
 assert c['usb']==48000000
 assert c['sample']==48000 and c['frames']==16 and c['exchangeBytes']==1024
 assert c['spiWord']==16 and c['spiMode']==0
-assert c['seedHse']*F(25,2)/2==c['seedSpiKernel']==100000000
+# DS12556 tables 38/135, pinned HAL RCC_PLL2VCIRANGE_3 (8–16 MHz).
+pll_in = F(c['seedHse'], c['seedPll2M'])
+assert c['seedPll2Rge'] == 3 and 8000000 <= pll_in <= 16000000, 'PLL2 input range'
+assert c['seedHse'] == 16000000 and c['seedPll2M'] == 1
+assert c['seedPll2N'] == 12 and c['seedPll2Fracn'] == 4096
+vco = pll_in * (c['seedPll2N'] + F(c['seedPll2Fracn'], 8192))
+assert vco == 200000000
+assert vco / c['seedPll2P'] == c['seedSpiKernel'] == 100000000
+assert vco / c['seedPll2Q'] == 100000000 and vco / c['seedPll2R'] == 200000000
+for key, value in [('M', 1), ('RGE', 3), ('N', 12), ('FRACN', 4096), ('P', 2), ('Q', 2), ('R', 1)]:
+    macro('MADO_SEED_PLL2_' + key, value)
+macro('MADO_SEED_HSE', 16000000)
+macro('MADO_SEED_SPI_KERNEL', 100000000)
 assert c['spiDiv']==4 and F(c['peri'],c['spiDiv'])==27000000
 assert c['peri']//1000 > 3*(512*17*c['spiDiv']+F(c['csLeadNs']+c['csHoldNs'],10**9)*c['peri'])
 assert F(c['peri'],16*c['uartDiv'])==31250

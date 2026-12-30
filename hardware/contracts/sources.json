@@ -21,12 +21,17 @@
   ],
   "stm": [
     "https://www.st.com/resource/en/datasheet/stm32h750ib.pdf",
-    "DS12556 rev 8, AF tables and tables 94, 193",
+    "DS12556 rev 8, AF tables, wide VCO tables 38 and 135, SPI tables 94 and 193",
     "40d31484a7c50adc849c455f7b80f29d6a99dc11e3913f2fd92ef346ece7bb53"
   ],
   "lib": [
     "https://github.com/electro-smith/libDaisy/tree/d74d16d43e4b3079725552ea9bbabc0114292ce7/src",
-    "daisy_seed.h/.cpp, per/spi.cpp, per/sai.cpp, sys/system.cpp, usbh/usbh_conf.c and root Makefile"
+    "daisy_seed.h/.cpp, per/spi.cpp, per/sai.cpp, sys/system.cpp, sys/stm32h7xx_hal_conf.h, usbh/usbh_conf.c and root Makefile"
+  ],
+  "halPll2": [
+    "https://github.com/STMicroelectronics/stm32h7xx-hal-driver/blob/404a70d4c19c124636c78801ff7c0dbc87bc4256/Inc/stm32h7xx_hal_rcc_ex.h#L493-L496",
+    "libDaisy Drivers/STM32H7xx_HAL_Driver gitlink. PLL2 input range selectors, SHA-256 of raw header.",
+    "ab317edde8f6504b60e8d6097e889a2938699587dd83bbe909c19bcdeeaf5db7"
   ],
   "header": [
     "https://www.samtec.com/products/tsw-108-07-g-s",

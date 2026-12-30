@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+} from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { pins, clocks, dma, lanes, outputs } from "./pins.mjs";
 
 function channelMap(table) {
@@ -46,9 +52,100 @@ test("IO v1 exports match the author table and independent package audit", () =>
     stdio: "inherit",
   });
   execFileSync("g++", ["-std=c++17", "-fsyntax-only", "-x", "c++", "-"], {
-    input:
-      '#include "hardware/contracts/pins.h"\nstatic_assert(MADO_RP_GPIO_ADC_SDOA == 4 && MADO_SEED_D_HOST_DP == 30);',
+    input: `#include "hardware/contracts/pins.h"
+      static_assert(MADO_RP_GPIO_ADC_SDOA == 4 && MADO_SEED_D_HOST_DP == 30);
+      static_assert(MADO_SEED_D_HOST_ENABLE == 11 && MADO_SEED_D_RELAY_ACTIVE == 13);
+      static_assert(MADO_SEED_PLL2_RGE == 3 && MADO_SEED_HSE / MADO_SEED_PLL2_M == 16000000);`,
   });
+});
+test("independent audit rejects changed USB, control and clock assignments", (t) => {
+  mkdirSync(".build", { recursive: true });
+  const dir = mkdtempSync(".build/H-io-");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const files = outputs();
+  function reject(file, mutate, diagnostic) {
+    const changed = mutate(files[file]);
+    assert.notEqual(changed, files[file]);
+    for (const [name, data] of Object.entries(files))
+      writeFileSync(dir + "/" + name, name === file ? changed : data);
+    const result = spawnSync("python3", ["hardware/tool/audit.py", dir], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1, String(diagnostic));
+    assert.match(result.stderr, diagnostic);
+  }
+  // Mutate the exported table without involving its author or changing the row count.
+  function changeRows(changes, diagnostic) {
+    reject(
+      "pins.tsv",
+      (tsv) => {
+        const [header, ...rows] = tsv
+          .trimEnd()
+          .split("\n")
+          .map((line) => line.split("\t"));
+        const terminals = new Map(
+          rows.map((row) => [row[0] + "." + row[2], row]),
+        );
+        for (const [id, field, value] of changes) {
+          assert(terminals.has(id) && header.includes(field));
+          terminals.get(id)[header.indexOf(field)] = value;
+        }
+        return [header, ...rows].map((row) => row.join("\t")).join("\n") + "\n";
+      },
+      diagnostic,
+    );
+  }
+  changeRows(
+    ["A4", "A9", "B4", "B9"].flatMap((pin) =>
+      ["net", "domain"].map((key) => ["JDATA." + pin, key, "PD_VBUS"]),
+    ),
+    /AssertionError: .*JDATA.*A4.*net/,
+  );
+  for (const side of ["A", "B"]) {
+    changeRows(
+      [
+        ["JDATA." + side + "6", "net", "DATA_DM"],
+        ["JDATA." + side + "7", "net", "DATA_DP"],
+      ],
+      /AssertionError: .*JDATA.*[AB]6.*net/,
+    );
+  }
+  changeRows(
+    [
+      ["RUSB0.1", "net", "RP_USB_DM"],
+      ["RUSB1.1", "net", "RP_USB_DP"],
+    ],
+    /AssertionError: .*RUSB0.*net/,
+  );
+  changeRows(
+    [
+      ["U3.12", "firmware", "RELAY_ACTIVE"],
+      ["U3.14", "firmware", "HOST_ENABLE"],
+    ],
+    /AssertionError: .*U3.*12.*firmware/,
+  );
+  reject(
+    "pins.h",
+    (s) =>
+      s
+        .replace("HOST_ENABLE 11", "HOST_ENABLE 13")
+        .replace("RELAY_ACTIVE 13", "RELAY_ACTIVE 11"),
+    /AssertionError: .*MADO_SEED_D_HOST_ENABLE/,
+  );
+  reject(
+    "pins.h",
+    (s) => s.replace("PLL2_RGE 3", "PLL2_RGE 2"),
+    /AssertionError: .*MADO_SEED_PLL2_RGE/,
+  );
+  reject(
+    "io.json",
+    (s) => {
+      const io = JSON.parse(s);
+      io.clocks.seedPll2Rge = 2;
+      return JSON.stringify(io);
+    },
+    /AssertionError: PLL2 input range/,
+  );
 });
 test("all sixteen protected input intents include each physical return", () => {
   channelMap(pins);
@@ -70,6 +167,17 @@ test("all sixteen protected input intents include each physical return", () => {
   }
 });
 function clockAudit(c) {
+  const pllIn = c.seedHse / c.seedPll2M;
+  const min = 1e6 * 2 ** c.seedPll2Rge;
+  assert(
+    Number.isInteger(c.seedPll2Rge) && c.seedPll2Rge >= 0 && c.seedPll2Rge <= 3,
+  );
+  assert(pllIn >= min && pllIn <= 2 * min, "PLL2 input range");
+  const vco = pllIn * (c.seedPll2N + c.seedPll2Fracn / 8192);
+  assert(vco >= 192e6 && vco <= 836e6);
+  assert.equal(vco / c.seedPll2P, c.seedSpiKernel);
+  assert.equal(vco / c.seedPll2Q, 100e6);
+  assert.equal(vco / c.seedPll2R, 200e6);
   const spi = c.peri / c.spiDiv;
   const sliceNs = (c.frames * 1e9) / c.sample;
   const serialBits = c.exchangeBytes * 8;
@@ -107,6 +215,9 @@ test("DMA, AF, clocks, bus overhead and panel colour assignments", () => {
     { spiWord: 8 },
     { adcDiv: 16 },
     { seedSpiKernel: 25e6 },
+    { seedPll2Rge: 2 },
+    { seedPll2M: 4, seedPll2N: 50, seedPll2Fracn: 0 },
+    { seedPll2P: 8, seedSpiKernel: 25e6 },
   ]) {
     assert.throws(
       () => clockAudit({ ...clocks, ...changes }),

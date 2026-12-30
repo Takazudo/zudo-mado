@@ -1,5 +1,66 @@
 import assert from "node:assert/strict";
 
+// Fixed expectations from the divider recipe, independent of generated pad IDs.
+const refs = {
+  input: "TP1",
+  return: "TP2",
+  tap: "TP3",
+  upper: "R1",
+  lower: "R2",
+};
+function boardPins(view, board) {
+  const expected = new Map();
+  for (const [component, ref] of Object.entries(refs)) {
+    const id = board + ":" + component;
+    const resistor = ref.startsWith("R");
+    const symbol = resistor ? "res" : "point";
+    const land = resistor ? "chip" : "probe";
+    const footprint = resistor
+      ? "ZudoSynthetic:R_Wide"
+      : "ZudoSynthetic:TestPad";
+    const part = view.parts.find((p) => p.id === id);
+    assert(part, "missing part " + id);
+    assert.deepEqual(
+      [
+        part.board,
+        part.circuit,
+        part.ref,
+        part.kind,
+        part.symbol,
+        part.land,
+        part.footprint,
+      ],
+      [
+        board,
+        "divider",
+        ref,
+        resistor ? "resistor" : "testpoint",
+        symbol,
+        land,
+        footprint,
+      ],
+      "footprint identity " + id,
+    );
+    const pins = resistor ? ["a", "b"] : ["tip"];
+    const reverse = view.reverse.find((r) => r.part === id);
+    assert.equal(part.pins.length, pins.length);
+    assert.equal(reverse?.pins.length, pins.length);
+    for (const [i, name] of pins.entries()) {
+      const pin = `pin:${id}:${symbol}:${name}`;
+      const pad = `pad:${board}:${id}:${land}:${i + 1}`;
+      const terminal = part.pins.find((p) => p.id === pin);
+      assert.equal(terminal?.number, String(i + 1), "pin identity " + pin);
+      assert.deepEqual(
+        reverse.pins.find((p) => p.pin === pin)?.pads,
+        [pad],
+        "reverse mapping " + pin,
+      );
+      expected.set(pin, { pad, terminal });
+    }
+  }
+  return expected;
+}
+
 // Exact centreline oracle for the two-board recipe only. Never infer contact from net names.
 export function checkStock(view) {
   assert.deepEqual(
@@ -13,6 +74,8 @@ export function checkStock(view) {
     view.boards.map((b) => b.id),
     ["core", "front"],
   );
+  assert.equal(view.parts.length, 10);
+  assert.equal(view.reverse.length, 10);
   const shared = new Set();
   for (const { id, copper, start, end, thickness } of view.boards) {
     assert.deepEqual(
@@ -29,6 +92,7 @@ export function checkStock(view) {
         edges.get(x).add(y);
       }
     }
+    const mapping = boardPins(view, id);
     const pads = new Map();
     for (const element of copper) {
       const { kind, at, layer, pin } = element;
@@ -37,6 +101,8 @@ export function checkStock(view) {
       else if (kind === "via") join("F.Cu," + at, "B.Cu," + at);
       else {
         assert.equal(kind, "pad");
+        assert(mapping.has(pin), "unexpected pin " + pin);
+        assert.equal(element.id, mapping.get(pin).pad, "pad identity " + pin);
         assert(!pads.has(pin));
         pads.set(pin, element);
         join(pin, "F.Cu," + at);
@@ -59,9 +125,9 @@ export function checkStock(view) {
       for (const key of expected) {
         const pad = pads.get(key);
         assert.equal(pad.net, "net:" + id + ":" + id + ":" + net);
-        const p = view.parts.flatMap((p) => p.pins).find((p) => p.id === key);
+        const p = mapping.get(key).terminal;
         assert.equal(p.net, pad.net);
-        assert.equal(pad.id.split(":").at(-1), p.number);
+        assert.equal(p.source, id + ":" + net);
         if (net === "middle") shared.add(p.signal);
       }
     }

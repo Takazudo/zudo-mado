@@ -37,7 +37,22 @@ test("pinned packed consumer — synthetic controls only", () => {
       writeFileSync(path, raw);
     }
   }
-  checkStock(json(stack + "/dist/view.json"));
+  const stock = json(stack + "/dist/view.json");
+  checkStock(stock);
+  // Same pad number on different components. The copper and pin labels are unchanged.
+  for (const id of ["core", "front"]) {
+    const swapped = structuredClone(stock);
+    const { copper } = swapped.boards.find((board) => board.id === id);
+    const [upper, lower] = ["upper", "lower"].map((ref) =>
+      copper.find((p) => p.id === `pad:${id}:${id}:${ref}:chip:2`),
+    );
+    [upper.id, lower.id] = [lower.id, upper.id];
+    assert.throws(() => checkStock(swapped), /pad identity/);
+  }
+  const otherLand = structuredClone(stock);
+  otherLand.parts.find((p) => p.id === "front:upper").footprint =
+    "ZudoSynthetic:TestPad";
+  assert.throws(() => checkStock(otherLand), /footprint identity/);
   check(
     "assembly.json",
     (d) => d.pairs.pop(),
