@@ -187,16 +187,19 @@ test("signed event mV overrides one ADC sample and retains Schmitt recovery", as
   const [c] = cv(2);
   add("out", 0, add("stereo"));
   const trace = {
-    samples: 96,
+    samples: 128,
     probe: c.node,
     changes: [
       { at: 0, cv: { C: 1500 } },
       { at: 79, cv: { C: 2000 } },
       { at: 95, cv: { C: 1000 } },
+      { at: 96, cv: { C: 1500 } },
     ],
     events: [
       { at: 15, type: 1, channel: 2, a: 32767 },
       { at: 47, type: 2, channel: 2, a: -32768 },
+      { at: 111, type: 1, channel: 2 },
+      { at: 127, type: 2, channel: 2, a: 0 },
     ],
   };
   for (const arm of process.env.MADO_M7_TRACE === "1"
@@ -212,6 +215,8 @@ test("signed event mV overrides one ADC sample and retains Schmitt recovery", as
         [1500, 0],
         [2000, 1],
         [1000, -1],
+        [1500, 1],
+        [0, -1],
       ],
     );
   }

@@ -86,7 +86,7 @@ export function encode(trace) {
         const {
           type,
           channel = 0,
-          a = 0,
+          a = type === 1 || type === 2 ? cv[channel] : 0,
           b = 0,
           ordinal = count,
         } = events[event++];
