@@ -1,0 +1,422 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  fixture,
+  apply,
+  sql,
+  rollback,
+  first,
+  second,
+  origin,
+} from "./fixtures.mjs";
+import { readSession, mayManage } from "../../services/identity/index.mjs";
+
+test("fresh, repeat and roll back local D1", async (t) => {
+  const { db, signup } = await fixture(t);
+  await signup();
+  await apply(db, sql);
+  assert.equal(
+    await db.prepare("SELECT count(*) n FROM identity_user").first("n"),
+    1,
+  );
+  await apply(db, rollback);
+  assert.equal(
+    await db
+      .prepare(
+        "SELECT count(*) n FROM sqlite_master WHERE name LIKE 'identity_%'",
+      )
+      .first("n"),
+    0,
+  );
+  await apply(db, sql);
+  await signup();
+});
+test("verified session, renewal and logout", async (t) => {
+  const { call, signup } = await fixture(t);
+  const { cookie, session } = await signup();
+  const r = await call("session", null, { cookie });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), session);
+  const renew = await call("session/renew", {}, { cookie });
+  assert.equal(renew.status, 200);
+  assert.ok((await renew.json()).expiresAt > session.expiresAt);
+  assert.equal(
+    (await call("session", null, { cookie, method: "DELETE" })).status,
+    204,
+  );
+  assert.equal((await call("session", null, { cookie })).status, 401);
+});
+
+test("same-origin, private replies, bounded JSON, no public Better Auth endpoints", async (t) => {
+  const { call, challenge } = await fixture(t);
+  const data = { email: first, displayName: "アオ" };
+  for (const opts of [
+    { noOrigin: true },
+    { headers: { Origin: "https://foreign.example.test" } },
+    { host: "https://foreign.example.test" },
+  ])
+    assert.equal((await call("auth/register", data, opts)).status, 403);
+  assert.equal(
+    (await call("auth/register", { ...data, moderator: true })).status,
+    400,
+  );
+  assert.equal(
+    (await call("auth/register", { ...data, displayName: "x".repeat(4097) }))
+      .status,
+    413,
+  );
+  assert.equal((await call("auth/register", data, { key: "" })).status, 400);
+  assert.equal((await call("auth/mado-session", {})).status, 404);
+  const verified = await call("auth/verify", await challenge());
+  assert.equal(verified.status, 200);
+  assert.equal(verified.headers.get("cache-control"), "no-store");
+  const cookie = verified.headers.get("set-cookie");
+  for (const attr of [
+    /^__Host-mado\.session_token=/,
+    /HttpOnly/i,
+    /Secure/i,
+    /SameSite=Strict/i,
+    /Path=\//,
+  ])
+    assert.ok(attr.test(cookie));
+  assert.ok(!/domain=/i.test(cookie));
+  assert.deepEqual(Object.keys(await verified.json()).sort(), [
+    "displayName",
+    "expiresAt",
+    "id",
+    "moderator",
+  ]);
+});
+
+test("one challenge, one atomic registration and one session even with concurrent submissions", async (t) => {
+  const { db, call, challenge } = await fixture(t);
+  const input = await challenge();
+  const count = async (table) =>
+    db.prepare("SELECT count(*) n FROM " + table).first("n");
+  assert.equal(await count("identity_user"), 0);
+  assert.ok(
+    (await db
+      .prepare("SELECT digest FROM identity_challenge")
+      .first("digest")) !== input.code,
+  );
+  await db
+    .prepare(
+      "CREATE TRIGGER reject_session BEFORE INSERT ON identity_session BEGIN SELECT RAISE(ABORT,'failure'); END",
+    )
+    .run();
+  assert.equal((await call("auth/verify", input)).status, 503);
+  for (const table of ["identity_user", "identity_owner", "identity_audit"])
+    assert.equal(await count(table), 0);
+  await db.prepare("DROP TRIGGER reject_session").run();
+  const results = await Promise.all([
+    call("auth/verify", input),
+    call("auth/verify", input),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 400]);
+  assert.equal(await count("identity_session"), 1);
+  assert.equal(await count("identity_owner"), 1);
+  assert.equal((await call("auth/verify", input)).status, 400);
+});
+
+test("wrong, exhausted and expired challenges cannot enroll", async (t) => {
+  const { challenge, call, db } = await fixture(t);
+  const a = await challenge();
+  for (let i = 0; i < 5; i++) {
+    const wrong = { ...a, code: a.code === "000000" ? "999999" : "000000" };
+    assert.equal((await call("auth/verify", wrong)).status, 400);
+  }
+  assert.equal((await call("auth/verify", a)).status, 400);
+  const b = await challenge(second);
+  await db
+    .prepare("UPDATE identity_challenge SET expires=0 WHERE id=?")
+    .bind(b.challengeId)
+    .run();
+  assert.equal((await call("auth/verify", b)).status, 400);
+  assert.equal(
+    await db.prepare("SELECT count(*) n FROM identity_user").first("n"),
+    0,
+  );
+});
+
+test("registration resend replaces the old code, retries are idempotent and bounded", async (t) => {
+  const { db, call, mail } = await fixture(t);
+  const key = crypto.randomUUID();
+  const data = { email: first, displayName: "ミドリ" };
+  const issued = await call("auth/register", data, { key });
+  assert.equal(issued.status, 202);
+  const initial = await issued.json();
+  const code = mail.take(first);
+  assert.deepEqual(
+    await (await call("auth/register", data, { key })).json(),
+    initial,
+  );
+  assert.ok(mail.take(first) === undefined);
+  assert.equal(
+    (await call("auth/register", { ...data, displayName: "変更" }, { key }))
+      .status,
+    409,
+  );
+  const resend = { email: first, challengeId: initial.challengeId };
+  const limited = await call("auth/resend", resend);
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get("retry-after")) > 0);
+  await db.prepare("UPDATE identity_challenge SET created=created-61000").run();
+  const next = await call("auth/resend", resend);
+  assert.equal(next.status, 202);
+  assert.equal(
+    (await call("auth/verify", { challengeId: initial.challengeId, code }))
+      .status,
+    400,
+  );
+  const newInput = {
+    challengeId: (await next.json()).challengeId,
+    code: mail.take(first),
+  };
+  const verified = await call("auth/verify", newInput, { key });
+  assert.equal((await verified.json()).displayName, data.displayName);
+  await db.prepare("UPDATE identity_quota SET count=30").run();
+  assert.equal((await call("auth/login", { email: second })).status, 429);
+});
+
+test("unknown login cannot register, returning member keeps profile, suspension revokes all sessions", async (t) => {
+  const { call, db, mail, signup } = await fixture(t);
+  const a = await signup();
+  await db.prepare("UPDATE identity_challenge SET created=created-61000").run();
+  const login = async (email) => {
+    const r = await call("auth/login", { email });
+    assert.equal(r.status, 202);
+    const input = await r.json();
+    assert.deepEqual(Object.keys(input).sort(), ["challengeId", "expiresAt"]);
+    return call("auth/verify", {
+      challengeId: input.challengeId,
+      code: mail.take(email),
+    });
+  };
+  assert.equal((await login(second)).status, 400);
+  const b = await login(first);
+  assert.equal((await b.json()).id, a.session.id);
+  const cookie = b.headers.get("set-cookie").split(";")[0];
+  assert.ok(cookie !== a.cookie);
+  await db
+    .prepare("UPDATE identity_owner SET state='suspended' WHERE id=?")
+    .bind(a.session.id)
+    .run();
+  for (const c of [cookie, a.cookie])
+    assert.equal((await call("session", null, { cookie: c })).status, 401);
+  await db.prepare("UPDATE identity_challenge SET created=created-61000").run();
+  assert.equal((await login(first)).status, 400);
+  assert.equal(
+    await db.prepare("SELECT count(*) n FROM identity_user").first("n"),
+    1,
+  );
+});
+
+test("disabled mail and transport failure stay private and fail closed", async (t) => {
+  const { call, env, db } = await fixture(t);
+  const login = (email) => call("auth/login", { email });
+  assert.equal((await login("other@invalid.test")).status, 503);
+  env.MADO_MAIL_MODE = "production";
+  assert.equal((await login(first)).status, 503);
+  env.MADO_MAIL_MODE = "disabled";
+  assert.equal((await login(first)).status, 503);
+  env.MADO_MAIL_MODE = "fixture";
+  env.MAIL = undefined;
+  assert.equal((await login(first)).status, 503);
+  env.MAIL = {
+    send: async () => {
+      throw Error("private failure");
+    },
+  };
+  const r = await login(first);
+  assert.equal(r.status, 503);
+  assert.ok(!(await r.text()).includes("private"));
+  assert.equal(
+    await db.prepare("SELECT status FROM identity_challenge").first("status"),
+    "failed",
+  );
+});
+
+test("two owners, capabilities, independent archives, immutable history and deletion policy", async (t) => {
+  const { db, env, call, signup } = await fixture(t, {
+    archive: async (env, id) =>
+      (
+        await env.DB.prepare("SELECT name FROM test_items WHERE owner=?")
+          .bind(id)
+          .all()
+      ).results,
+  });
+  const a = await signup(),
+    b = await signup(second, "ミドリ");
+  assert.notEqual(a.session.id, b.session.id);
+  assert.equal(mayManage(a.session, b.session.id), false);
+  assert.equal(mayManage(null, a.session.id), false);
+  assert.equal(mayManage(a.session, a.session.id), true);
+  await db
+    .prepare("UPDATE identity_owner SET moderator=1 WHERE id=?")
+    .bind(b.session.id)
+    .run();
+  const get = (who) =>
+    readSession(
+      new Request(origin + "/api/v1/programs", {
+        headers: { Cookie: who.cookie },
+      }),
+      env,
+    );
+  assert.equal((await get(a)).moderator, false);
+  assert.equal((await get(b)).moderator, true);
+  assert.equal(mayManage(await get(b), a.session.id), false);
+  assert.equal(
+    (
+      await call(
+        "account",
+        { displayName: "x", moderator: true },
+        { method: "PATCH", cookie: a.cookie },
+      )
+    ).status,
+    400,
+  );
+  const edit = await call(
+    "account",
+    { displayName: "新しい名前" },
+    { method: "PATCH", cookie: a.cookie },
+  );
+  assert.equal((await edit.json()).displayName, "新しい名前");
+  assert.equal((await get(b)).displayName, "ミドリ");
+  await db
+    .prepare(
+      "CREATE TABLE test_items(name TEXT, owner TEXT REFERENCES identity_owner(id), published INTEGER)",
+    )
+    .run();
+  await db
+    .prepare(
+      "CREATE TRIGGER delete_private AFTER UPDATE OF state ON identity_owner WHEN NEW.state='deleted' BEGIN DELETE FROM test_items WHERE owner=NEW.id AND published=0; END",
+    )
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO test_items VALUES('draft',?,0),('public',?,1),('other',?,0)",
+    )
+    .bind(a.session.id, a.session.id, b.session.id)
+    .run();
+  const archive = await (
+    await call("account/export", null, { cookie: a.cookie })
+  ).json();
+  assert.equal(archive.profile.email, first);
+  assert.deepEqual(archive.gallery.map((i) => i.name).sort(), [
+    "draft",
+    "public",
+  ]);
+  assert.ok(!JSON.stringify(archive).includes(second));
+  const deleted = await call("account", null, {
+    method: "DELETE",
+    cookie: a.cookie,
+  });
+  assert.equal(deleted.status, 204);
+  assert.equal(await get(a), null);
+  assert.equal((await get(b)).id, b.session.id);
+  assert.equal(
+    await db
+      .prepare("SELECT state FROM identity_owner WHERE id=?")
+      .bind(a.session.id)
+      .first("state"),
+    "deleted",
+  );
+  assert.equal(
+    await db
+      .prepare("SELECT count(*) n FROM identity_challenge WHERE email=?")
+      .bind(first)
+      .first("n"),
+    0,
+  );
+  assert.deepEqual(
+    (await db.prepare("SELECT name FROM test_items ORDER BY name").all())
+      .results,
+    [{ name: "other" }, { name: "public" }],
+  );
+  for (const command of [
+    "DELETE FROM identity_audit",
+    "UPDATE identity_audit SET event='profile'",
+    "INSERT OR REPLACE INTO identity_audit SELECT * FROM identity_audit WHERE seq=1",
+  ])
+    await assert.rejects(db.prepare(command).run(), /immutable/);
+  assert.ok(
+    (
+      await db
+        .prepare("SELECT event FROM identity_audit WHERE ownerId=?")
+        .bind(a.session.id)
+        .all()
+    ).results.some((x) => x.event === "deleted"),
+  );
+  assert.notEqual((await signup()).session.id, a.session.id);
+});
+
+test("expiry, malformed cookies and unauthenticated account access", async (t) => {
+  const { signup, call, db } = await fixture(t);
+  const { cookie } = await signup();
+  assert.equal(
+    (await call("session", null, { cookie: cookie + "x" })).status,
+    401,
+  );
+  await db
+    .prepare("UPDATE identity_session SET expiresAt='2000-01-01T00:00:00.000Z'")
+    .run();
+  for (const [path, method] of [
+    ["session", "GET"],
+    ["session/renew", "POST"],
+    ["account/export", "GET"],
+    ["account", "DELETE"],
+  ])
+    assert.equal((await call(path, null, { cookie, method })).status, 401);
+});
+
+test("a verification retry cannot recover a cookie and renewal replays only once", async (t) => {
+  const { call, challenge, db } = await fixture(t);
+  const input = await challenge();
+  const key = crypto.randomUUID();
+  const verified = await call("auth/verify", input, { key });
+  assert.equal(verified.status, 200);
+  const cookie = verified.headers.get("set-cookie").split(";")[0];
+  const retry = await call("auth/verify", input, { key, cookie });
+  assert.equal(retry.headers.has("set-cookie"), false);
+  assert.deepEqual(await retry.json(), await verified.json());
+  assert.equal((await call("auth/verify", input, { key })).status, 400);
+  assert.equal(
+    (
+      await call(
+        "auth/verify",
+        { ...input, code: input.code === "000000" ? "111111" : "000000" },
+        { cookie, key },
+      )
+    ).status,
+    409,
+  );
+  const firstRenewal = await call("session/renew", null, {
+    method: "POST",
+    key,
+    cookie,
+  });
+  const secondRenewal = await call("session/renew", null, {
+    method: "POST",
+    key,
+    cookie,
+  });
+  assert.equal(firstRenewal.status, 200);
+  assert.deepEqual(await firstRenewal.json(), await secondRenewal.json());
+  assert.equal(
+    await db
+      .prepare("SELECT count(*) n FROM identity_audit WHERE event='renew'")
+      .first("n"),
+    1,
+  );
+});
+
+test("existing addresses cannot be renamed by a registration request", async (t) => {
+  const { call, signup, challenge, db } = await fixture(t);
+  const { session } = await signup();
+  await db.prepare("UPDATE identity_challenge SET created=created-61000").run();
+  const r = await call("auth/verify", await challenge(first, "別名"));
+  assert.equal(r.status, 200);
+  const again = await r.json();
+  assert.equal(again.id, session.id);
+  assert.equal(again.displayName, session.displayName);
+});
