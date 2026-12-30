@@ -1,0 +1,386 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { crc32, deflateSync } from "node:zlib";
+import { createHash } from "node:crypto";
+import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+  unlinkSync,
+  readFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  conditions,
+  names,
+  pair,
+  png,
+  validate,
+  mapping,
+  bindRun,
+} from "../../tools/w-visual-evidence.mjs";
+
+function chunk(type, data) {
+  const b = Buffer.alloc(data.length + 12);
+  b.writeUInt32BE(data.length);
+  b.write(type, 4);
+  data.copy(b, 8);
+  b.writeUInt32BE(crc32(b.subarray(4, -4)), b.length - 4);
+  return b;
+}
+function image(width, height, filter = 0) {
+  const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0]);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  const pixels = Buffer.alloc((width * 3 + 1) * height);
+  pixels[0] = filter;
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(pixels)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+const fields =
+  "backgroundColor color fontFamily fontSize lineHeight borderRadius minHeight".split(
+    " ",
+  );
+const row = (font = "14px") => [
+  "rgb(255, 255, 255)",
+  "rgb(0, 0, 0)",
+  "sans-serif",
+  font,
+  "24px",
+  "4px",
+  "36px",
+];
+function synthetic({ width, height, input, theme }) {
+  const touch = input === "touch",
+    rect = { x: 0, y: 0, width: 88, height: 44 };
+  function el(tag = "button", autocomplete = null) {
+    return {
+      tag,
+      selector:
+        tag + ":nth-child(" + (autocomplete === "nickname" ? 2 : 1) + ")",
+      type: null,
+      autocomplete,
+      rect: { ...rect, height: tag === "input" && !touch ? 36 : 44 },
+      scrollWidth: 88,
+      clientWidth: 88,
+      scrollHeight: 44,
+      clientHeight: 44,
+      background: row()[0],
+      color: row()[1],
+      border: row()[1],
+      fontFamily: row()[2],
+      fontSize: "14px",
+      lineHeight: "24px",
+      minHeight: "36px",
+      outline: { color: row()[1], style: "solid", width: "2px", offset: "2px" },
+      focusVisible: true,
+      theme: null,
+      density: null,
+      colorScheme: theme,
+      control: "",
+      row: "",
+      referenceControl: "",
+      referenceRow: "",
+    };
+  }
+  function snap(
+    selectors,
+    focus = el(),
+    modal = false,
+    inputs = [],
+    errors = [],
+  ) {
+    return {
+      environment: {
+        viewport: { width, height },
+        dpr: 1,
+        locale: "ja",
+        lang: "ja",
+        scrollX: 0,
+        scrollY: 0,
+        pointer: touch ? "coarse" : "fine",
+        reducedMotion: touch,
+        colorScheme: theme,
+      },
+      overflow: { scrollWidth: width, clientWidth: width, horizontal: false },
+      focus,
+      controls: [el(), ...inputs],
+      inputs,
+      errors,
+      dialog: modal ? el("dialog") : null,
+      selectors,
+      fields: Object.fromEntries(Object.keys(selectors).map((k) => [k, el()])),
+    };
+  }
+  const homeSelectors = [
+      "html",
+      "figure",
+      "figcaption button",
+      ".primary",
+      ".notes",
+    ],
+    fixtureSelectors = ["html", "article", "#clear", "#new", ".notes"];
+  function home([paper, panel, compact, standard, prose], stage) {
+    return snap({
+      paper,
+      panel,
+      compact,
+      standard,
+      prose,
+      stage,
+      heading: "h1",
+    });
+  }
+  const form = { field: "#title", submit: "#save", cancel: "#cancel" },
+    field = el("input"),
+    alert = el("div");
+  const modal = snap(form, field, true, [field]),
+    error = snap(
+      { ...form, alert: "[role=alert]" },
+      field,
+      true,
+      [field],
+      [alert],
+    );
+  modal.fields.field = error.fields.field = field;
+  error.fields.alert = alert;
+  const opener = { opener: ".deck > .row:last-child > .row > button" };
+  const w = {
+    schema: "mado-w-site-v1",
+    styleFields: fields,
+    mapping: mapping.site,
+    styles: homeSelectors.map(() => row()),
+    fixtureStyles: fixtureSelectors.map(() => row()),
+    homeSelectors,
+    fixtureSelectors,
+    box: rect,
+    cta: rect,
+    home: home(homeSelectors, "canvas"),
+    fixtureHome: home(fixtureSelectors, "article canvas"),
+    fixtureStates: {
+      modal,
+      error,
+      closed: snap({ opener: "#new" }),
+      member: snap({
+        logout: "#login",
+        membership: "#state",
+        announcement: "#status",
+      }),
+      logout: snap({
+        login: "#login",
+        membership: "#state",
+        announcement: "#status",
+      }),
+    },
+    dialog: {
+      before: snap(opener),
+      open: snap({ ...opener, close: "dialog button" }, el(), true),
+      closed: snap(opener),
+    },
+    routes: {},
+    account: {},
+  };
+  for (const path of [
+    "/account",
+    "/publish",
+    "/device",
+    "/studio",
+    "/programs",
+    "/programs/user/example/monitor?v=1.0.0",
+  ])
+    w.routes[path] = snap({ heading: "h1" });
+  const email = el("input", "email"),
+    nickname = el("input", "nickname"),
+    code = el("input", "one-time-code");
+  function account(focus, inputs, errors = []) {
+    return snap({ panel: ".account .panel" }, focus, false, inputs, errors);
+  }
+  w.account.visitor = account(email, [email]);
+  for (const mode of ["register", "login"]) {
+    const inputs = mode === "login" ? [email] : [email, nickname];
+    w.account[mode] = account(inputs.at(-1), inputs);
+    w.account[mode + "-back"] = account(email, inputs);
+    w.account[mode + "-pending"] = account(code, [code]);
+    w.account[mode + "-error"] = account(code, [code], [alert]);
+    w.account[mode + "-member"] = account(el(), []);
+    w.account[mode + "-logout"] = account(email, [email]);
+  }
+  const r = {
+    schema: "mado-w-reference-v1",
+    styleFields: fields,
+    mapping: mapping.reference,
+    nested: {
+      path: "components/preview/?slug=density&variant=Nested",
+      compact: row(),
+      standard: row(),
+      panel: row(),
+      prose: row(),
+      raw: snap({
+        compact: ".zui-action",
+        standard: "[data-density=standard] .zui-action",
+        prose: ".zui-prose",
+        panel: ".zui-sample",
+      }),
+    },
+  };
+  for (const p of [
+    "tokens/",
+    "components/",
+    "examples/",
+    "components/density/",
+  ]) {
+    const raw = snap({ body: "body", main: "main", heading: "main h1" });
+    raw.fields.heading.fontSize = "26px";
+    raw.fields.body.fontSize = p === "examples/" ? "14px" : "16px";
+    r[p] = {
+      raw,
+      h: rect,
+      m: rect,
+      heading: row("26px"),
+      body: row(raw.fields.body.fontSize),
+    };
+  }
+  // Break all aliases, just as the real JSON round trip does.
+  return JSON.parse(JSON.stringify([w, r]));
+}
+test("visual evidence verifies 531 physical files, 544 measurements and staged hashes", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "w-visual-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = mkdtempSync(join(root, "in-")),
+    out = join(root, "out");
+  const hash = (b) => createHash("sha256").update(b).digest("hex");
+  assert.equal(
+    hash(names.join("\n") + "\n"),
+    "b88a579894b607537787a29c6707c605f35d46b4cbb4a8aae62eca0d3e15040f",
+  );
+  assert.equal(names.length, 531);
+  const images = new Map();
+  for (const c of conditions) {
+    const [w, r] = synthetic(c);
+    writeFileSync(join(dir, c.prefix + ".json"), JSON.stringify(w));
+    writeFileSync(join(dir, c.prefix + "-reference.json"), JSON.stringify(r));
+    if (!images.has(c.width))
+      images.set(c.width, image(c.width, c.height + 10));
+  }
+  for (const n of names.filter((x) => x.endsWith(".png")))
+    writeFileSync(join(dir, n), images.get(parseInt(n) || 360));
+  const result = validate(dir, out);
+  assert.equal(
+    result.conditions.reduce((n, c) => n + c.snapshots, 0),
+    544,
+  );
+  for (const file of names)
+    assert.equal(
+      hash(readFileSync(join(out, file))),
+      result.files[file].sha256,
+    );
+  const extra = join(dir, "profile");
+  writeFileSync(extra, "");
+  assert.throws(() => validate(dir));
+  unlinkSync(extra);
+  const path = join(dir, names[0]);
+  unlinkSync(path);
+  assert.throws(() => validate(dir));
+  symlinkSync(join(out, names[0]), path);
+  assert.throws(() => validate(dir), /invalid file/);
+  unlinkSync(path);
+  writeFileSync(path, "fake");
+  assert.throws(() => validate(dir));
+});
+test("PNG rejects corrupted CRC, invalid filters, bad geometry and trailing bytes", () => {
+  const c = conditions[0],
+    b = image(360, 800, 4);
+  assert.equal(png(b, c).height, 800);
+  for (const bytes of [
+    image(360, 800, 5),
+    image(360, 799),
+    image(359, 800),
+    b.subarray(0, -1),
+    Buffer.concat([b, b]),
+  ])
+    assert.throws(() => png(bytes, c));
+  b[34] ^= 1;
+  assert.throws(() => png(b, c));
+});
+test("visual pairs reject swapped environments, leaked fields, bad mappings and lost focus", () => {
+  const c = conditions.at(-1);
+  for (const change of [
+    (w) => w.home.environment.viewport.width--,
+    (w) => (w.account.login.environment.pointer = "fine"),
+    (w) => (w.account.login.focus.value = "private"),
+    (w) => (w.account["register-error"].errors = []),
+    (w) => (w.account["login-member"].focus.tag = "input"),
+    (w) => (w.fixtureStates.error.inputs = []),
+    (w) => (w.fixtureStates.modal.dialog = null),
+    (w) => w.dialog.closed.focus.rect.x++,
+    (w) => (w.dialog.before.focus.rect.x = NaN),
+    (w) => (w.fixtureHome.fields.prose.color = "red"),
+    (w) => (w.mapping.home = "unknown"),
+    (w) => delete w.routes["/device"],
+    (_, r) => (r.nested.standard[5] = "9px"),
+    (_, r) => (r["tokens/"].raw.fields.heading.fontSize = "1px"),
+    (_, r) => (r.nested.raw.environment.dpr = 2),
+  ]) {
+    const [w, r] = synthetic(c);
+    change(w, r);
+    assert.throws(() => pair(w, r, c), String(change));
+  }
+});
+
+test("bind the live F and W PRs and exact job attempt before sealing", () => {
+  const base = "aac1d03cf92fbf3e78c31943830fc4814f2b8fba";
+  const f = {
+    head: "a".repeat(40),
+    base,
+    merge: "b".repeat(40),
+    workflowRef:
+      "Takazudo/zudo-mado/.github/workflows/verify.yml@refs/pull/999/merge",
+  };
+  const run = {
+    repo: "Takazudo/zudo-mado",
+    id: "13",
+    attempt: "2",
+    job: "w-visual",
+  };
+  const data = {
+    "pulls/45": {
+      state: "open",
+      base: { sha: base },
+      head: { sha: "ef8525c39acd31f4910a72d988eea93296d4458a" },
+      merge_commit_sha: "7396cf6a918878820e47712625f42c0892872ea0",
+    },
+    "pulls/999": {
+      state: "open",
+      base: { sha: base },
+      head: { sha: f.head },
+      merge_commit_sha: f.merge,
+    },
+    "actions/runs/13/attempts/2/jobs?per_page=100": {
+      jobs: [
+        { id: 17, run_id: 13, run_attempt: 2, head_sha: f.head, name: run.job },
+      ],
+    },
+  };
+  assert.deepEqual(
+    bindRun(f, run, (k) => data[k]),
+    { ...run, jobId: 17 },
+  );
+  for (const mutate of [
+    (d) => (d["pulls/45"].head.sha = f.head),
+    (d) => (d["pulls/45"].base.sha = f.head),
+    (d) => (d["pulls/999"].merge_commit_sha = f.head),
+    (_, jobs) => (jobs[0].head_sha = f.merge),
+    (_, jobs) => (jobs[0].run_attempt = 1),
+    (_, jobs) => jobs.push(jobs[0]),
+  ]) {
+    const d = structuredClone(data);
+    mutate(d, d["actions/runs/13/attempts/2/jobs?per_page=100"].jobs);
+    assert.throws(() => bindRun(f, run, (k) => d[k]));
+  }
+});
