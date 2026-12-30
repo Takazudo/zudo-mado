@@ -59,7 +59,7 @@ void midiEnable(bool enabled);
 Error attach(unsigned slot, Source buffer);
 Error enqueue(zm1_event event);
 Error audio(const zm1_slice &input, Block &output);
-bool render();
+bool render(Error *error = nullptr);
 const uint16_t *front();
 float monitor(unsigned node, unsigned port = 0);
 uint64_t epoch();

@@ -170,7 +170,7 @@ static void player(int i) {
     s.c = slice ? float((cell + 1) * frames / 16) : float(frames);
     s.a = slice ? s.b : pos * (frames - 1);
   }
-  if (gate < 0 && grain)
+  if (gate <= -2 && grain)
     s.on = false;
   if (!s.on)
     return;
@@ -220,7 +220,7 @@ void dsp(int i) {
       s.c = clamp(c);
       s.pos = 0;
     }
-    if (a < 0)
+    if (a <= -2)
       s.c = 0;
     float hz = clamp(b, 1, 20000) / 48000;
     s.a = frac(s.a + hz * (1 + (!m ? s.c * 2 : 0)));
@@ -259,7 +259,10 @@ void dsp(int i) {
       }
       if (a < 0 && (m || a <= -2))
         s.on = false;
-      y = clamp(y + (s.on ? rise : -fall));
+      if (m == 3)
+        y = clamp(y + (s.on ? (1 - y) * rise : -y * fall));
+      else
+        y = clamp(y + (s.on ? rise : -fall));
       if (!m && y >= 1)
         s.on = false;
     }

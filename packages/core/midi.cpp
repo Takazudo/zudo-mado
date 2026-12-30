@@ -4,6 +4,7 @@ namespace {
 struct Latch {
   int channel, key;
   bool on;
+  uint64_t since;
 };
 struct Output {
   zm1_event queue[128];
@@ -50,6 +51,10 @@ void flush() {
       bus.queue[bus.count++] = {rt.now, ZM_BEND, c, 0, 0, 0};
   }
 }
+void restartMidi() {
+  bus.next = 0;
+  flush();
+}
 void midiEnable(bool enabled) {
   if (!enabled && bus.enabled)
     flush();
@@ -74,13 +79,17 @@ void drain(Block &b) {
           j = i;
           break;
         }
-      if (j < 0)
+      if (j < 0) {
         j = 0;
+        for (int k = 1; k < 16; k++)
+          if (bus.active[k].since < bus.active[j].since)
+            j = k;
+      }
       if (bus.active[j].on) {
         auto l = bus.active[j];
         e = {bus.next, ZM_OFF, uint8_t(l.channel), int16_t(l.key), 0, 0};
       } else
-        bus.active[j] = {e.channel, e.a, true};
+        bus.active[j] = {e.channel, e.a, true, bus.next};
     }
     if (e.type == ZM_OFF)
       for (auto &l : bus.active)

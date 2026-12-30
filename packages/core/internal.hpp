@@ -16,6 +16,10 @@ inline float sine(float phase) {
 }
 inline float fold(float x) { return 1 - fabsf(frac((x + 1) * .25f) * 4 - 2); }
 inline float sample(float x) { return clamp(safe(x), -1, 1); }
+inline uint32_t seedFor(uint32_t seed, int i) {
+  auto r = seed ^ (0x9e3779b9u * i);
+  return r ? r : 0x9e3779b9u;
+}
 inline float random01(uint32_t &r) {
   r ^= r << 13;
   r ^= r >> 17;
@@ -108,6 +112,7 @@ void controls(int);
 void messages(int);
 void receive(zm1_event e);
 void flush();
+void restartMidi();
 void drain(Block &);
 unsigned dropped();
 } // namespace mado

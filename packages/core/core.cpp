@@ -87,6 +87,8 @@ Error loadVerified(const uint8_t *file, size_t len, const Metadata &meta,
       n.offset = fields++;
     if (n.op == op_grain && ++grains > 16)
       return BUDGET;
+    if (n.op == op_sequence && n.mode == 3 && !p.voices)
+      p.voices = 1;
     if (n.op == op_voice && int(n.v) >= p.voices)
       p.voices = int(n.v) + 1;
     int d = 1;
@@ -121,7 +123,7 @@ Error loadVerified(const uint8_t *file, size_t len, const Metadata &meta,
   }
   if (frames != 1 || audioSinks != 1)
     return OUTPUT;
-  p.usage.stateBytes = sizeof(Runtime) - sizeof(rt.rings);
+  p.usage.stateBytes = 512 * 1024;
   plan = p;
   reset();
   return OK;
@@ -141,7 +143,7 @@ static void clearState() {
   rt.mix = rt.target = 0;
   rt.fault = OK;
   for (int i = 0; i < plan.n; i++)
-    rt.st[i].rng = (plan.meta.seed ^ (0x9e3779b9u * i)) | 1;
+    rt.st[i].rng = seedFor(plan.meta.seed, i);
 }
 void panic() {
   clearState();
@@ -154,6 +156,7 @@ void disconnect() {
 void reset() {
   disconnect();
   rt.now = 0;
+  restartMidi();
   for (int i = 0; i < plan.meta.parameters; i++)
     rt.params[i] = plan.meta.ranges[i].value;
   visualReset();
@@ -254,7 +257,10 @@ static bool inputs(const zm1_slice &s, int k) {
       if (priority(e.type) != p)
         continue;
       if (e.type == ZM_PANIC || e.type == ZM_STOP) {
+        int phase = rt.ticks;
         panic();
+        if (e.type == ZM_STOP)
+          rt.ticks = phase;
         return false;
       }
       if (e.type <= 2) {
@@ -351,6 +357,22 @@ Error audio(const zm1_slice &s, Block &b) {
         }
         for (int j = 0; j < 3; j++)
           z[j] = safe(z[j]);
+        switch (n.op) {
+        case op_logic:
+        case op_sequence:
+        case op_field:
+        case op_particle:
+          if (z[1])
+            action();
+          break;
+        case op_clock:
+        case op_events:
+          if (z[0])
+            action();
+          break;
+        default:
+          break;
+        }
         if (rt.fault != OK) {
           result = rt.fault;
           panic();

@@ -24,7 +24,7 @@ static void schedule(int i, float a, float b, float c) {
       z = a;
     return;
   }
-  if (rt.pending + rt.queued >= 256) {
+  if (!action() || rt.pending + rt.queued >= 256) {
     rt.fault = QUEUE;
     return;
   }
@@ -41,7 +41,7 @@ static void clock(int i, float a, float b, float c) {
   auto z = out(i);
   z[0] = 0;
   int length = int(clamp(b, 1, 64));
-  if (a < 0) {
+  if (a == -2) {
     s = {};
     z[1] = 0;
     return;
@@ -195,7 +195,7 @@ void controls(int i) {
     y = m ? a + (b - a) * clamp(c) : c >= .5f ? b : a;
     break;
   case op_events:
-    y = m == 0 ? (b ? b : a) : b > 0 ? (m == 1 ? -1.f : -2.f) : a;
+    y = m == 0 ? (b ? b : a) : b > 0 ? (m == 1 ? -3.f : -2.f) : a;
     break;
   case op_clock:
     clock(i, a, b, c);
@@ -203,8 +203,10 @@ void controls(int i) {
   case op_sequence: {
     int steps = int(clamp(b, 1, 64));
     z[1] = 0;
-    if (a < 0) {
+    if (a == -2) {
       s.step = 0;
+      s.on = false;
+      s.rng = seedFor(plan.meta.seed, i);
       y = 0;
     }
     if (a > 0) {
@@ -237,7 +239,7 @@ void controls(int i) {
   }
   case op_noise:
     if (a > 0) {
-      s.rng = (plan.meta.seed ^ (0x9e3779b9u * i)) | 1;
+      s.rng = seedFor(plan.meta.seed, i);
       s.a = 0;
     }
     z[1] = random01(s.rng);
@@ -281,10 +283,15 @@ void controls(int i) {
     break;
   }
   case op_state:
-    if (a)
+    if (a && m == 2) {
+      int source = src(i, 0);
+      auto node = plan.nodes[source];
+      y = node.op == op_voice ? out(source)[1]
+          : node.op == op_cv  ? clamp(out(source)[0] / 5000)
+                              : fabsf(a);
+    } else if (a)
       y = !m       ? float(a > 0)
           : m == 1 ? clamp(y + (a > 0 ? 1 : -1), 0, 1e6f)
-          : m == 2 ? fabsf(a)
           : a > 0  ? 1
                    : -1;
     break;

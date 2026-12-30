@@ -30,7 +30,7 @@ export function build(dir) {
     "--no-entry",
     "-sSTANDALONE_WASM=1",
     "-sALLOW_MEMORY_GROWTH=0",
-    "-sEXPORTED_FUNCTIONS=_zm_address,_zm_load,_zm_step,_zm_front,_zm_render",
+    "-sEXPORTED_FUNCTIONS=_zm_address,_zm_load,_zm_step,_zm_front,_zm_render,_zm_pcm,_zm_attach",
     "-o",
     dir + "/core.wasm",
   );

@@ -20,6 +20,18 @@ static uint8_t bytes[65536];
 static Metadata meta;
 static Budget usage;
 extern "C" {
+#ifdef __EMSCRIPTEN__
+static int16_t pcm[8][192000 * 2];
+int16_t *zm_pcm(unsigned slot) {
+  return slot < meta.slots ? pcm[slot] : nullptr;
+}
+int zm_attach(unsigned slot, unsigned frames, unsigned rate,
+              unsigned channels) {
+  if (slot >= meta.slots)
+    return PARAM;
+  return attach(slot, {frames ? pcm[slot] : nullptr, frames, rate, channels});
+}
+#endif
 void *zm_address(int id) {
   switch (id) {
   case 0:
@@ -69,17 +81,27 @@ int zm_step() {
     if (e)
       return e;
   }
+  if (t.slice.first != epoch()) {
+    panic();
+    return TIME;
+  }
   for (unsigned i = 0; i < t.count; i++) {
     auto e = enqueue(t.events[i]);
-    if (e)
+    if (e) {
+      panic();
       return e;
+    }
   }
   auto e = audio(t.slice, result.block);
   result.error = e;
   for (int j = 0; j < 3; j++)
     result.probe[j] = monitor(t.probe, j);
-  if (!(t.flags & 512))
-    result.frame = render();
+  if (!(t.flags & 512)) {
+    Error frameError;
+    result.frame = render(&frameError);
+    if (frameError)
+      return frameError;
+  }
   return e == ASSET ? 0 : e;
 }
 const uint16_t *zm_front() { return front(); }

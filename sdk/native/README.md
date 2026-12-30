@@ -1,0 +1,11 @@
+# Trusted host integration
+
+Build the example project in an empty directory as described in the [SDK](../README.md). Compile monitor.cpp with the generated parameters.hpp on the include path, include packages/core, and link the zm1 CMake target. This is a native host integration. Keep it outside gallery bundles. Never accept source, a shared library, or a WASM module from a program.
+
+Use one static engine per process. Load only after a trusted adapter has validated the entire immutable package including SHA-256, canonical JSON, owner, schema, engine and capabilities. The JS adapter is sdk/index.mjs inspect(). A separate firmware adapter must make equivalent checks before loadVerified. Its Metadata argument is the verified projection of the same file. The C++ layer independently preflights the stream, sizes, caps, typed ports, topology, value roles and pool limits. It never parses text or establishes ownership. This split keeps package authorization outside the callback. See descriptor() for the exact little-endian projection.
+
+Pause both workers during load or reset. Keep the audio worker as sole writer of enqueue, parameter, attach, route, midiEnable, disconnect, panic and audio. Call controls between slices. Supply aligned immutable interleaved PCM16 storage from an asynchronous reader. Keep it alive through detach and 240 more samples. Use an empty source for starvation. Only enable the route and MIDI in response to local opt-in. Hold the physical bypass while switching relays. Discard a failed block and select bypass. Continue draining safety releases after disconnect or panic. After a TIME failure resynchronize to epoch() before resuming.
+
+One separate presentation worker may call render and consume front. It must finish consuming a pointer before reusing that buffer. Only completed frames swap. Renderer snapshots use a lock-free release/acquire flag. Audio drops a snapshot whenever the previous one remains outstanding. No audio code waits for presentation. A false render with BUDGET retains the previous front buffer.
+
+Reserve the rings in suitable external RAM on a real board. The test ELF checks linked instructions and data in a flat address space. It does not define board initialization, interrupt priorities, cache policy, MPU settings or proof of real-time performance.

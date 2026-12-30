@@ -14,10 +14,11 @@ struct Picture {
   uint16_t buffers[2][2048];
   unsigned index, missed;
   unsigned ready;
+  uint8_t order[4096];
 } pic;
 static_assert(__atomic_always_lock_free(sizeof(unsigned), nullptr));
 static_assert(sizeof(pic) + sizeof(Runtime) + sizeof(Plan) - sizeof(rt.rings) <
-              1024 * 1024 - 16384);
+              512 * 1024 - 16384);
 uint16_t rgb(float r, float g, float b) {
   return (int(clamp(r) * 31) << 11) | (int(clamp(g) * 63) << 5) |
          int(clamp(b) * 31);
@@ -33,17 +34,24 @@ void field(int i, float a, float b, float c) {
   z[1] = 0;
   int x = int(clamp(b, 0, 31)), y = int(clamp(c, 0, 15)), p = y * 32 + x;
   if (n.mode == 2) {
-    int near = 0;
-    float best = 1e6f;
-    uint32_t seed = plan.meta.seed;
-    for (int j = 0; j < 12; j++) {
-      float dx = x - 32 * random01(seed), dy = y - 16 * random01(seed),
-            d = dx * dx + dy * dy;
-      if (d < best) {
-        best = d;
-        near = j;
+    if (!s.started) {
+      s.started = true;
+      for (int cell = 0; cell < 512; cell++) {
+        int nearest = 0;
+        float distance = 1e6f;
+        uint32_t r = plan.meta.seed;
+        for (int j = 0; j < 12; j++) {
+          float dx = cell % 32 - 32 * random01(r),
+                dy = cell / 32 - 16 * random01(r), d = dx * dx + dy * dy;
+          if (d < distance) {
+            distance = d;
+            nearest = j;
+          }
+        }
+        g.cells[cell] = nearest / 11.f;
       }
     }
+    int near = int(g.cells[p] * 11 + .5f);
     z[1] = near != s.key;
     s.key = near;
     z[0] = near / 11.f;
@@ -234,42 +242,65 @@ void snapshot() {
     cmd.ink = uint16_t(in(i, n.op == op_geometry ? 4 : 2));
     cmd.next = s.pos % 64;
     memcpy(cmd.history, s.history, sizeof(s.history));
+    if (n.op == op_raster && n.mode == 1) {
+      int from = src(i, 1);
+      if (plan.nodes[from].op == op_analyse && plan.nodes[from].mode == 5) {
+        cmd.next = 0;
+        for (int j = 0; j < 64; j++)
+          cmd.history[j] = cmd.x + 15 * sample(rt.st[from].history[j]);
+      }
+    }
   }
   __atomic_store_n(&pic.ready, 1, __ATOMIC_RELEASE);
 }
-bool render() {
+bool render(Error *error) {
+  if (error)
+    *error = OK;
   if (!__atomic_load_n(&pic.ready, __ATOMIC_ACQUIRE))
     return false;
-  struct Visit {
-    int i;
-    bool mirror, plus;
-  };
-  Visit stack[128] = {{plan.root, false, false}};
-  int top = 1;
-  unsigned count = 0;
-  auto pixels = pic.buffers[1 - pic.index];
-  memset(pixels, 0, 4096);
+  uint8_t stack[128] = {uint8_t(plan.root)};
+  int top = 1, count = 0;
   while (top && count < 4096) {
-    auto v = stack[--top];
-    count++;
-    int i = v.i;
-    auto n = plan.nodes[i];
-    if (n.op == op_display)
-      stack[top++] = {src(i, 0), false, false};
-    else if (n.op == op_layer) {
-      stack[top++] = {src(i, 1), bool(v.mirror ^ (n.mode == 2)),
-                      v.plus || n.mode == 1};
-      stack[top++] = {src(i, 0), v.mirror, v.plus};
-    } else {
-      const auto &cmd = pic.cmd[i];
-      for (int k = 0; k < 2048; k++)
-        if (coverage(i, cmd, v.mirror ? 63 - k % 64 : k % 64, k / 64))
-          pixels[k] = v.plus ? add(pixels[k], cmd.ink) : cmd.ink;
+    uint8_t instruction = stack[--top];
+    int i = instruction & 127;
+    bool mirror = instruction & 128;
+    pic.order[count++] = instruction;
+    if (plan.nodes[i].op == op_display)
+      stack[top++] = src(i, 0);
+    if (plan.nodes[i].op == op_layer) {
+      stack[top++] = src(i, 0) | (mirror ? 128 : 0);
+      stack[top++] =
+          src(i, 1) | ((mirror ^ (plan.nodes[i].mode == 2)) ? 128 : 0);
     }
   }
-  if (!top)
-    pic.index ^= 1;
+  if (top || unsigned(count) != plan.usage.commands) {
+    if (error)
+      *error = BUDGET;
+    __atomic_store_n(&pic.ready, 0, __ATOMIC_RELEASE);
+    return false;
+  }
+  auto pixels = pic.buffers[1 - pic.index];
+  for (int k = 0; k < 2048; k++) {
+    int colors[128], depth = 0;
+    colors[0] = -1;
+    for (int j = count - 1; j > 0; j--) {
+      int op = pic.order[j], i = op & 127;
+      if (plan.nodes[i].op == op_layer) {
+        int b = colors[--depth];
+        int &a = colors[depth - 1];
+        if (b >= 0)
+          a = a >= 0 && plan.nodes[i].mode == 1 ? add(a, b) : b;
+      } else {
+        const auto &cmd = pic.cmd[i];
+        colors[depth++] =
+            coverage(i, cmd, op & 128 ? 63 - k % 64 : k % 64, k / 64) ? cmd.ink
+                                                                      : -1;
+      }
+    }
+    pixels[k] = colors[0] < 0 ? 0 : colors[0];
+  }
+  pic.index ^= 1;
   __atomic_store_n(&pic.ready, 0, __ATOMIC_RELEASE);
-  return !top;
+  return true;
 }
 } // namespace mado
