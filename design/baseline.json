@@ -1,0 +1,1426 @@
+{
+  "360-light-mouse": {
+    "measurements": [
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(241, 240, 237)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(137, 86, 41)",
+        "rgb(255, 250, 245)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "36px"
+      ],
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "28px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(246, 238, 207)",
+        "rgb(105, 85, 17)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          354,
+          296,
+          148
+        ],
+        [
+          32,
+          756,
+          296,
+          148
+        ]
+      ],
+      "rows": [
+        "32px",
+        "40px"
+      ]
+    },
+    "modal": [
+      "rgb(246, 245, 242)",
+      "rgb(67, 65, 62)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(122, 76, 36)",
+    "field": "rgb(124, 123, 120)"
+  },
+  "360-light-touch": {
+    "measurements": [
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(241, 240, 237)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(137, 86, 41)",
+        "rgb(255, 250, 245)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(246, 238, 207)",
+        "rgb(105, 85, 17)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          374,
+          296,
+          148
+        ],
+        [
+          32,
+          788,
+          296,
+          148
+        ]
+      ],
+      "rows": [
+        "44px",
+        "44px"
+      ]
+    },
+    "modal": [
+      "rgb(246, 245, 242)",
+      "rgb(67, 65, 62)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(122, 76, 36)",
+    "field": "rgb(124, 123, 120)"
+  },
+  "360-dark-mouse": {
+    "measurements": [
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(35, 34, 33)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(174, 133, 86)",
+        "rgb(28, 28, 28)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "36px"
+      ],
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "28px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(61, 53, 30)",
+        "rgb(225, 198, 107)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          354,
+          296,
+          148
+        ],
+        [
+          32,
+          756,
+          296,
+          148
+        ]
+      ],
+      "rows": [
+        "32px",
+        "40px"
+      ]
+    },
+    "modal": [
+      "rgb(38, 37, 36)",
+      "rgb(209, 207, 202)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(214, 154, 102)",
+    "field": "rgb(154, 153, 149)"
+  },
+  "360-dark-touch": {
+    "measurements": [
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(35, 34, 33)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(174, 133, 86)",
+        "rgb(28, 28, 28)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(61, 53, 30)",
+        "rgb(225, 198, 107)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          374,
+          296,
+          148
+        ],
+        [
+          32,
+          788,
+          296,
+          148
+        ]
+      ],
+      "rows": [
+        "44px",
+        "44px"
+      ]
+    },
+    "modal": [
+      "rgb(38, 37, 36)",
+      "rgb(209, 207, 202)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(214, 154, 102)",
+    "field": "rgb(154, 153, 149)"
+  },
+  "767-light-mouse": {
+    "measurements": [
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(241, 240, 237)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(137, 86, 41)",
+        "rgb(255, 250, 245)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "36px"
+      ],
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "28px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(246, 238, 207)",
+        "rgb(105, 85, 17)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          321,
+          703,
+          351.5
+        ],
+        [
+          32,
+          896,
+          703,
+          351.5
+        ]
+      ],
+      "rows": [
+        "32px",
+        "40px"
+      ]
+    },
+    "modal": [
+      "rgb(246, 245, 242)",
+      "rgb(67, 65, 62)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(122, 76, 36)",
+    "field": "rgb(124, 123, 120)"
+  },
+  "767-light-touch": {
+    "measurements": [
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(241, 240, 237)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(137, 86, 41)",
+        "rgb(255, 250, 245)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(246, 238, 207)",
+        "rgb(105, 85, 17)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          341,
+          703,
+          351.5
+        ],
+        [
+          32,
+          928,
+          703,
+          351.5
+        ]
+      ],
+      "rows": [
+        "44px",
+        "44px"
+      ]
+    },
+    "modal": [
+      "rgb(246, 245, 242)",
+      "rgb(67, 65, 62)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(122, 76, 36)",
+    "field": "rgb(124, 123, 120)"
+  },
+  "767-dark-mouse": {
+    "measurements": [
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(35, 34, 33)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(174, 133, 86)",
+        "rgb(28, 28, 28)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "36px"
+      ],
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "28px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(61, 53, 30)",
+        "rgb(225, 198, 107)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          321,
+          703,
+          351.5
+        ],
+        [
+          32,
+          896,
+          703,
+          351.5
+        ]
+      ],
+      "rows": [
+        "32px",
+        "40px"
+      ]
+    },
+    "modal": [
+      "rgb(38, 37, 36)",
+      "rgb(209, 207, 202)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(214, 154, 102)",
+    "field": "rgb(154, 153, 149)"
+  },
+  "767-dark-touch": {
+    "measurements": [
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(35, 34, 33)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(174, 133, 86)",
+        "rgb(28, 28, 28)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(61, 53, 30)",
+        "rgb(225, 198, 107)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          341,
+          703,
+          351.5
+        ],
+        [
+          32,
+          928,
+          703,
+          351.5
+        ]
+      ],
+      "rows": [
+        "44px",
+        "44px"
+      ]
+    },
+    "modal": [
+      "rgb(38, 37, 36)",
+      "rgb(209, 207, 202)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(214, 154, 102)",
+    "field": "rgb(154, 153, 149)"
+  },
+  "768-light-mouse": {
+    "measurements": [
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(241, 240, 237)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(137, 86, 41)",
+        "rgb(255, 250, 245)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "36px"
+      ],
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "28px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(246, 238, 207)",
+        "rgb(105, 85, 17)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          298,
+          324,
+          162
+        ],
+        [
+          412,
+          298,
+          324,
+          162
+        ]
+      ],
+      "rows": [
+        "32px",
+        "40px"
+      ]
+    },
+    "modal": [
+      "rgb(246, 245, 242)",
+      "rgb(67, 65, 62)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(122, 76, 36)",
+    "field": "rgb(124, 123, 120)"
+  },
+  "768-light-touch": {
+    "measurements": [
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(241, 240, 237)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(137, 86, 41)",
+        "rgb(255, 250, 245)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(246, 238, 207)",
+        "rgb(105, 85, 17)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          306,
+          324,
+          162
+        ],
+        [
+          412,
+          306,
+          324,
+          162
+        ]
+      ],
+      "rows": [
+        "44px",
+        "44px"
+      ]
+    },
+    "modal": [
+      "rgb(246, 245, 242)",
+      "rgb(67, 65, 62)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(122, 76, 36)",
+    "field": "rgb(124, 123, 120)"
+  },
+  "768-dark-mouse": {
+    "measurements": [
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(35, 34, 33)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(174, 133, 86)",
+        "rgb(28, 28, 28)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "36px"
+      ],
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "28px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(61, 53, 30)",
+        "rgb(225, 198, 107)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          298,
+          324,
+          162
+        ],
+        [
+          412,
+          298,
+          324,
+          162
+        ]
+      ],
+      "rows": [
+        "32px",
+        "40px"
+      ]
+    },
+    "modal": [
+      "rgb(38, 37, 36)",
+      "rgb(209, 207, 202)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(214, 154, 102)",
+    "field": "rgb(154, 153, 149)"
+  },
+  "768-dark-touch": {
+    "measurements": [
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(35, 34, 33)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(174, 133, 86)",
+        "rgb(28, 28, 28)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(61, 53, 30)",
+        "rgb(225, 198, 107)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          32,
+          306,
+          324,
+          162
+        ],
+        [
+          412,
+          306,
+          324,
+          162
+        ]
+      ],
+      "rows": [
+        "44px",
+        "44px"
+      ]
+    },
+    "modal": [
+      "rgb(38, 37, 36)",
+      "rgb(209, 207, 202)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(214, 154, 102)",
+    "field": "rgb(154, 153, 149)"
+  },
+  "1440-light-mouse": {
+    "measurements": [
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(241, 240, 237)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(137, 86, 41)",
+        "rgb(255, 250, 245)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "36px"
+      ],
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "28px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(246, 238, 207)",
+        "rgb(105, 85, 17)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          224,
+          298,
+          468,
+          234
+        ],
+        [
+          748,
+          298,
+          468,
+          234
+        ]
+      ],
+      "rows": [
+        "32px",
+        "40px"
+      ]
+    },
+    "modal": [
+      "rgb(246, 245, 242)",
+      "rgb(67, 65, 62)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(122, 76, 36)",
+    "field": "rgb(124, 123, 120)"
+  },
+  "1440-light-touch": {
+    "measurements": [
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(241, 240, 237)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(137, 86, 41)",
+        "rgb(255, 250, 245)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgb(246, 245, 242)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(67, 65, 62)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(246, 238, 207)",
+        "rgb(105, 85, 17)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          224,
+          306,
+          468,
+          234
+        ],
+        [
+          748,
+          306,
+          468,
+          234
+        ]
+      ],
+      "rows": [
+        "44px",
+        "44px"
+      ]
+    },
+    "modal": [
+      "rgb(246, 245, 242)",
+      "rgb(67, 65, 62)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(122, 76, 36)",
+    "field": "rgb(124, 123, 120)"
+  },
+  "1440-dark-mouse": {
+    "measurements": [
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(35, 34, 33)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(174, 133, 86)",
+        "rgb(28, 28, 28)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "36px"
+      ],
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "28px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(61, 53, 30)",
+        "rgb(225, 198, 107)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          224,
+          298,
+          468,
+          234
+        ],
+        [
+          748,
+          298,
+          468,
+          234
+        ]
+      ],
+      "rows": [
+        "32px",
+        "40px"
+      ]
+    },
+    "modal": [
+      "rgb(38, 37, 36)",
+      "rgb(209, 207, 202)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(214, 154, 102)",
+    "field": "rgb(154, 153, 149)"
+  },
+  "1440-dark-touch": {
+    "measurements": [
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Times New Roman\"",
+        "16px",
+        "normal",
+        "0px",
+        "0px"
+      ],
+      [
+        "rgb(35, 34, 33)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(174, 133, 86)",
+        "rgb(28, 28, 28)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgb(38, 37, 36)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "4px",
+        "44px"
+      ],
+      [
+        "rgba(0, 0, 0, 0)",
+        "rgb(209, 207, 202)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "17px",
+        "30.6px",
+        "0px",
+        "auto"
+      ],
+      [
+        "rgb(61, 53, 30)",
+        "rgb(225, 198, 107)",
+        "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+        "14px",
+        "21px",
+        "0px",
+        "auto"
+      ]
+    ],
+    "geometry": {
+      "rects": [
+        [
+          224,
+          306,
+          468,
+          234
+        ],
+        [
+          748,
+          306,
+          468,
+          234
+        ]
+      ],
+      "rows": [
+        "44px",
+        "44px"
+      ]
+    },
+    "modal": [
+      "rgb(38, 37, 36)",
+      "rgb(209, 207, 202)",
+      "\"Noto Sans Variable\", \"Noto Sans JP Variable\", sans-serif",
+      "14px",
+      "21px",
+      "0px",
+      "0px"
+    ],
+    "focus": "rgb(214, 154, 102)",
+    "field": "rgb(154, 153, 149)"
+  }
+}

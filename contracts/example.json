@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "id": "user/example/monitor",
+    "title": "入力モニター",
+    "author": "Example",
+    "license": "CC0-1.0",
+    "version": "1.0.0",
+    "engine": {
+      "min": "1.0.0",
+      "before": "2.0.0"
+    },
+    "capabilities": 34,
+    "seed": 1,
+    "parameters": [
+      {
+        "id": "gain",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "unit": "linear"
+      }
+    ],
+    "presets": [
+      {
+        "name": "unity",
+        "values": [
+          1
+        ]
+      }
+    ],
+    "slots": [],
+    "patches": [
+      {
+        "input": "A",
+        "action": "Connect left channel"
+      },
+      {
+        "input": "B",
+        "action": "Connect right channel"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "op": "stereo",
+      "mode": 0,
+      "value": 0,
+      "inputs": []
+    },
+    {
+      "op": "param",
+      "mode": 0,
+      "value": 0,
+      "inputs": []
+    },
+    {
+      "op": "gain",
+      "mode": 0,
+      "value": 0,
+      "inputs": [
+        {
+          "node": 0,
+          "port": 0
+        },
+        {
+          "node": 1,
+          "port": 0
+        }
+      ]
+    },
+    {
+      "op": "gain",
+      "mode": 0,
+      "value": 0,
+      "inputs": [
+        {
+          "node": 0,
+          "port": 1
+        },
+        {
+          "node": 1,
+          "port": 0
+        }
+      ]
+    },
+    {
+      "op": "out",
+      "mode": 0,
+      "value": 0,
+      "inputs": [
+        {
+          "node": 2,
+          "port": 0
+        },
+        {
+          "node": 3,
+          "port": 0
+        }
+      ]
+    },
+    {
+      "op": "const",
+      "mode": 0,
+      "value": 0,
+      "inputs": []
+    },
+    {
+      "op": "color",
+      "mode": 0,
+      "value": 0,
+      "inputs": [
+        {
+          "node": 1,
+          "port": 0
+        },
+        {
+          "node": 5,
+          "port": 0
+        },
+        {
+          "node": 1,
+          "port": 0
+        }
+      ]
+    },
+    {
+      "op": "raster",
+      "mode": 0,
+      "value": 0,
+      "inputs": [
+        {
+          "node": 5,
+          "port": 0
+        },
+        {
+          "node": 5,
+          "port": 0
+        },
+        {
+          "node": 6,
+          "port": 0
+        }
+      ]
+    },
+    {
+      "op": "display",
+      "mode": 0,
+      "value": 0,
+      "inputs": [
+        {
+          "node": 7,
+          "port": 0
+        }
+      ]
+    }
+  ]
+}

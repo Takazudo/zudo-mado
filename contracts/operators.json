@@ -1,0 +1,659 @@
+[
+  {
+    "opcode": 1,
+    "name": "cv",
+    "inputs": "",
+    "outputs": "ce",
+    "valueRole": "lane",
+    "modes": [
+      "A-P"
+    ]
+  },
+  {
+    "opcode": 2,
+    "name": "stereo",
+    "inputs": "",
+    "outputs": "aa",
+    "valueRole": "zero",
+    "modes": [
+      "codec"
+    ]
+  },
+  {
+    "opcode": 3,
+    "name": "encoder",
+    "inputs": "",
+    "outputs": "ce",
+    "valueRole": "zero",
+    "modes": [
+      "I",
+      "II"
+    ]
+  },
+  {
+    "opcode": 4,
+    "name": "transport",
+    "inputs": "",
+    "outputs": "ec",
+    "valueRole": "zero",
+    "modes": [
+      "beat",
+      "run"
+    ]
+  },
+  {
+    "opcode": 5,
+    "name": "midi",
+    "inputs": "",
+    "outputs": "m",
+    "valueRole": "zero",
+    "modes": [
+      "events"
+    ]
+  },
+  {
+    "opcode": 6,
+    "name": "voice",
+    "inputs": "m",
+    "outputs": "cce",
+    "valueRole": "voice",
+    "modes": [
+      "last",
+      "oldest",
+      "lowest"
+    ]
+  },
+  {
+    "opcode": 7,
+    "name": "midiOut",
+    "inputs": "ecc",
+    "outputs": "m",
+    "valueRole": "channel",
+    "valueModes": [
+      "note",
+      "cc",
+      "bend",
+      "pressure"
+    ],
+    "modes": [
+      "note",
+      "cc",
+      "bend",
+      "pressure",
+      "clock"
+    ]
+  },
+  {
+    "opcode": 8,
+    "name": "send",
+    "inputs": "m",
+    "outputs": "",
+    "valueRole": "zero",
+    "modes": [
+      "port"
+    ]
+  },
+  {
+    "opcode": 9,
+    "name": "param",
+    "inputs": "",
+    "outputs": "c",
+    "valueRole": "parameter",
+    "modes": [
+      "index"
+    ]
+  },
+  {
+    "opcode": 10,
+    "name": "const",
+    "inputs": "",
+    "outputs": "c",
+    "valueRole": "literal",
+    "modes": [
+      "value"
+    ]
+  },
+  {
+    "opcode": 11,
+    "name": "math",
+    "inputs": "cc",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "add",
+      "sub",
+      "mul",
+      "div",
+      "min",
+      "max",
+      "pow",
+      "mod",
+      "atan2",
+      "hypot"
+    ]
+  },
+  {
+    "opcode": 12,
+    "name": "curve",
+    "inputs": "c",
+    "outputs": "c",
+    "valueRole": "coefficient",
+    "modes": [
+      "exp",
+      "log",
+      "sin",
+      "cos",
+      "abs",
+      "floor",
+      "round",
+      "slew",
+      "clamp",
+      "fold"
+    ]
+  },
+  {
+    "opcode": 13,
+    "name": "logic",
+    "inputs": "cc",
+    "outputs": "ce",
+    "valueRole": "zero",
+    "modes": [
+      "gt",
+      "lt",
+      "eq",
+      "and",
+      "or",
+      "xor",
+      "hysteresis",
+      "cross"
+    ]
+  },
+  {
+    "opcode": 14,
+    "name": "hold",
+    "inputs": "ce",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "sample",
+      "toggle",
+      "integrate",
+      "count",
+      "interval"
+    ]
+  },
+  {
+    "opcode": 15,
+    "name": "select",
+    "inputs": "ccc",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "switch",
+      "mix"
+    ]
+  },
+  {
+    "opcode": 16,
+    "name": "events",
+    "inputs": "ee",
+    "outputs": "e",
+    "valueRole": "zero",
+    "modes": [
+      "merge",
+      "choke",
+      "reset"
+    ]
+  },
+  {
+    "opcode": 17,
+    "name": "clock",
+    "inputs": "ecc",
+    "outputs": "ec",
+    "valueRole": "zero",
+    "modes": [
+      "divide",
+      "multiply",
+      "euclid",
+      "ratchet",
+      "internal"
+    ]
+  },
+  {
+    "opcode": 18,
+    "name": "sequence",
+    "inputs": "ec",
+    "outputs": "ce",
+    "valueRole": "zero",
+    "modes": [
+      "step",
+      "random",
+      "walk",
+      "arpeggio",
+      "bounce"
+    ]
+  },
+  {
+    "opcode": 19,
+    "name": "noise",
+    "inputs": "e",
+    "outputs": "ac",
+    "valueRole": "zero",
+    "modes": [
+      "white",
+      "pink",
+      "uniform"
+    ]
+  },
+  {
+    "opcode": 20,
+    "name": "osc",
+    "inputs": "ccca",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "sine",
+      "saw",
+      "pulse",
+      "triangle",
+      "modal"
+    ]
+  },
+  {
+    "opcode": 21,
+    "name": "drum",
+    "inputs": "ecc",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "membrane",
+      "rim",
+      "clap",
+      "metal",
+      "click",
+      "pluck"
+    ]
+  },
+  {
+    "opcode": 22,
+    "name": "env",
+    "inputs": "ecc",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "attackDecay",
+      "gate",
+      "follow",
+      "charge"
+    ]
+  },
+  {
+    "opcode": 23,
+    "name": "signal",
+    "inputs": "c",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "hold",
+      "linear"
+    ]
+  },
+  {
+    "opcode": 24,
+    "name": "gain",
+    "inputs": "ac",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "multiply",
+      "pan"
+    ]
+  },
+  {
+    "opcode": 25,
+    "name": "combine",
+    "inputs": "aa",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "add",
+      "multiply",
+      "subtract"
+    ]
+  },
+  {
+    "opcode": 26,
+    "name": "shape",
+    "inputs": "acc",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "soft",
+      "fold",
+      "clip",
+      "memory",
+      "bitcrush"
+    ]
+  },
+  {
+    "opcode": 27,
+    "name": "filter",
+    "inputs": "acc",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "low",
+      "high",
+      "band",
+      "notch",
+      "allpass",
+      "shelf",
+      "resonator"
+    ]
+  },
+  {
+    "opcode": 28,
+    "name": "delay",
+    "inputs": "ac",
+    "outputs": "a",
+    "valueRole": "frames",
+    "modes": [
+      "tap",
+      "linear"
+    ]
+  },
+  {
+    "opcode": 29,
+    "name": "record",
+    "inputs": "aee",
+    "outputs": "b",
+    "valueRole": "frames",
+    "modes": [
+      "loop",
+      "freeze"
+    ]
+  },
+  {
+    "opcode": 30,
+    "name": "grain",
+    "inputs": "bcec",
+    "outputs": "ac",
+    "valueRole": "stereoChannel",
+    "modes": [
+      "forward",
+      "reverse",
+      "window"
+    ]
+  },
+  {
+    "opcode": 31,
+    "name": "asset",
+    "inputs": "",
+    "outputs": "b",
+    "valueRole": "slot",
+    "modes": [
+      "slot"
+    ]
+  },
+  {
+    "opcode": 32,
+    "name": "sample",
+    "inputs": "becc",
+    "outputs": "ac",
+    "valueRole": "stereoChannel",
+    "modes": [
+      "oneShot",
+      "loop",
+      "scrub",
+      "slice"
+    ]
+  },
+  {
+    "opcode": 33,
+    "name": "analyse",
+    "inputs": "aa",
+    "outputs": "cc",
+    "valueRole": "zero",
+    "modes": [
+      "rms",
+      "peak",
+      "correlation",
+      "period",
+      "crossings",
+      "scope"
+    ]
+  },
+  {
+    "opcode": 34,
+    "name": "fft",
+    "inputs": "a",
+    "outputs": "cc",
+    "valueRole": "band",
+    "modes": [
+      "band",
+      "flux",
+      "centroid"
+    ]
+  },
+  {
+    "opcode": 35,
+    "name": "dynamics",
+    "inputs": "acc",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "limit",
+      "expand"
+    ]
+  },
+  {
+    "opcode": 36,
+    "name": "out",
+    "inputs": "aa",
+    "outputs": "",
+    "valueRole": "zero",
+    "modes": [
+      "stereo"
+    ]
+  },
+  {
+    "opcode": 37,
+    "name": "field",
+    "inputs": "ecc",
+    "outputs": "ce",
+    "valueRole": "zero",
+    "modes": [
+      "life",
+      "wave",
+      "voronoi",
+      "scalar",
+      "sand"
+    ]
+  },
+  {
+    "opcode": 38,
+    "name": "particle",
+    "inputs": "ecc",
+    "outputs": "ce",
+    "valueRole": "zero",
+    "modes": [
+      "ballistic",
+      "walk",
+      "orbit"
+    ]
+  },
+  {
+    "opcode": 39,
+    "name": "color",
+    "inputs": "ccc",
+    "outputs": "r",
+    "valueRole": "zero",
+    "modes": [
+      "rgb",
+      "hsv"
+    ]
+  },
+  {
+    "opcode": 40,
+    "name": "geometry",
+    "inputs": "ccccr",
+    "outputs": "v",
+    "valueRole": "zero",
+    "modes": [
+      "line",
+      "rect",
+      "ellipse",
+      "triangle",
+      "point"
+    ]
+  },
+  {
+    "opcode": 41,
+    "name": "raster",
+    "inputs": "ccr",
+    "outputs": "v",
+    "valueRole": "zero",
+    "modes": [
+      "pixel",
+      "plot",
+      "grid",
+      "trail",
+      "contour",
+      "blit"
+    ]
+  },
+  {
+    "opcode": 42,
+    "name": "layer",
+    "inputs": "vv",
+    "outputs": "v",
+    "valueRole": "zero",
+    "modes": [
+      "over",
+      "add",
+      "mirror"
+    ]
+  },
+  {
+    "opcode": 43,
+    "name": "display",
+    "inputs": "v",
+    "outputs": "",
+    "valueRole": "zero",
+    "modes": [
+      "frame"
+    ]
+  },
+  {
+    "opcode": 44,
+    "name": "silence",
+    "inputs": "",
+    "outputs": "a",
+    "valueRole": "zero",
+    "modes": [
+      "zero"
+    ]
+  },
+  {
+    "opcode": 45,
+    "name": "idle",
+    "inputs": "",
+    "outputs": "e",
+    "valueRole": "zero",
+    "modes": [
+      "none"
+    ]
+  },
+  {
+    "opcode": 46,
+    "name": "midiValue",
+    "inputs": "m",
+    "outputs": "cce",
+    "valueRole": "controller",
+    "valueModes": [
+      "cc"
+    ],
+    "modes": [
+      "cc",
+      "bend",
+      "pressure",
+      "tick",
+      "transport",
+      "polyPressure",
+      "program"
+    ]
+  },
+  {
+    "opcode": 47,
+    "name": "schedule",
+    "inputs": "ecc",
+    "outputs": "e",
+    "valueRole": "zero",
+    "modes": [
+      "delay",
+      "length",
+      "probability",
+      "repeat"
+    ]
+  },
+  {
+    "opcode": 48,
+    "name": "previous",
+    "inputs": "c",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "sample"
+    ]
+  },
+  {
+    "opcode": 49,
+    "name": "control",
+    "inputs": "a",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "sample",
+      "rms",
+      "peak"
+    ]
+  },
+  {
+    "opcode": 50,
+    "name": "lfo",
+    "inputs": "ec",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "sine",
+      "triangle",
+      "saw",
+      "pulse"
+    ]
+  },
+  {
+    "opcode": 51,
+    "name": "position",
+    "inputs": "b",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "frames",
+      "rate",
+      "channels"
+    ]
+  },
+  {
+    "opcode": 52,
+    "name": "state",
+    "inputs": "e",
+    "outputs": "c",
+    "valueRole": "zero",
+    "modes": [
+      "held",
+      "count",
+      "velocity",
+      "polarity"
+    ]
+  }
+]

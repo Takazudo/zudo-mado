@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja" class="mado">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('mado-theme')||'system'}catch{}</script>
+<title>MADO | 光の標本</title></head>
+<body>
+<header><div class="bar wrap">
+<strong><i></i>MADO</strong>
+<div class="bar"><label>配色 <select id="theme"><option value="system">自動</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label>
+<button id="login" class="secondary">ログイン</button></div>
+</div></header>
+<main class="wrap">
+<div class="lead"><div><small>PROGRAM LIBRARY &nbsp; / &nbsp; 01</small>
+<h1>光の標本</h1></div><span>64 × 32 RGB &nbsp; · &nbsp; 2 作品</span></div>
+<section data-density="compact" class="bar filters" aria-label="作品を絞り込む">
+<div class="bar"><label for="query">作品名</label><input type="search" id="query" placeholder="キーワード"><button id="clear" class="secondary">解除</button></div>
+<div data-density="standard" class="bar"><button id="new">作品を保存</button>
+<dialog aria-labelledby="heading"><form><h2 id="heading">作品を保存</h2>
+<label>作品名<input id="title" required maxlength="48" value="夜の波"></label>
+<div role="alert" hidden></div>
+<div class="bar"><button type="button" class="secondary" id="cancel">キャンセル</button>
+<button id="save">下書きに保存</button></div></form></dialog>
+</div></section>
+<div class="grid">
+<article><canvas width="64" height="32" aria-label="波の光の見本"></canvas>
+<div class="bar"><small>01 &nbsp; / &nbsp; INPUT</small><span>公開中</span></div>
+<h2>潮の境界</h2><p class="notes">左右の入力に合わせて、光の波が重なります。</p>
+<button class="secondary" aria-pressed="false">動きを見る</button></article>
+<article><canvas width="64" height="32" aria-label="光点の軌道の見本"></canvas>
+<div class="bar"><small>02 &nbsp; / &nbsp; CLOCK</small><span id="state">下書き例</span></div>
+<h2>軌道の庭</h2><p class="notes">クロックを刻むと、光の粒が軌道を描きます。</p>
+<button class="secondary" aria-pressed="false">動きを見る</button></article>
+</div><p id="empty" hidden>該当する作品はありません。</p>
+<div id="warning" role="status">実機は未接続です。ここでは光の動きだけを確認できます。</div>
+<p id="status" role="status"></p>
+</main><script type="module" src="./fixture.mjs"></script></body></html>
