@@ -399,7 +399,16 @@ void delayedStorage(Rig &a) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 2);
+  const bool health = argc == 4 && !strcmp(argv[1], "health");
+  assert(argc == 2 || health);
+  if (!strcmp(argv[1], "fresh")) {
+    sensorFreshness(16);
+    sensorFreshness(32);
+    mixedLoss(true);
+    mixedLoss(false);
+    puts("Freshness OK");
+    return 0;
+  }
   if (!strcmp(argv[1], "dma")) {
     dmaRecovery(16);
     dmaRecovery(32);
@@ -413,7 +422,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   bool delayed = !strcmp(argv[1], "delayed");
-  if (delayed || !strcmp(argv[1], "transfer") || !strcmp(argv[1], "commit") ||
+  if (health || delayed || !strcmp(argv[1], "transfer") || !strcmp(argv[1], "commit") ||
       !strcmp(argv[1], "corrupt")) {
     Rig a;
     a.hello();
@@ -433,6 +442,10 @@ int main(int argc, char **argv) {
       poll.seal();
       assert(a.endpoint.slice(&poll, a.r, a.in, a.out));
       assert(fwrite(&a.r, 1024, 1, stdout) == 1);
+      if (health && a.p.b[35] == 6) {
+        healthBoundary(a, !strcmp(argv[2], "16") ? 16 : 32, argv[3]);
+        return 0;
+      }
       if (delayed && a.p.b[35] == 6) {
         delayedStorage(a);
         return 0;

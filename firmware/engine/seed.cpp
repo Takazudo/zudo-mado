@@ -97,7 +97,7 @@ struct SeedBus : Bus {
   }
   void relay(bool active) override { relayPin.Write(active); }
 } bus;
-Bridge bridge(bus, endpoint, rx, tx);
+Bridge bridge(bus, endpoint, rx, tx, HAL_GetTick);
 void complete(void *, SpiHandle::Result status) {
   bridge.complete(status == SpiHandle::Result::OK);
 }

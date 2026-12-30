@@ -19,12 +19,15 @@ public:
   Transfer(Engine &e, const Catalog &candidate) : audio(e), image(candidate) {}
   std::atomic<Phase> phase{Idle};
   static_assert(std::atomic<Phase>::is_always_lock_free);
-  uint32_t generation = 0, offset = 0;
+  std::atomic<uint32_t> generation{0};
+  uint32_t offset = 0;
   bool committed(uint32_t jointGeneration, bool healthy);
   void disconnect(bool power = false);
   void watchdog(uint32_t ms);
   void codecTick();
-  bool exchange(const Packet &request, Packet &reply, uint32_t ms);
+  bool exchange(const Packet &request, Packet &reply, uint32_t ms,
+                HealthStamp *stamp = nullptr);
+  void validateHealth(Packet &, const HealthStamp &) const;
 
 private:
   Engine &audio;
@@ -34,11 +37,12 @@ private:
   char transfer[33]{};
   unsigned slot = 0, activeSlot = 0;
   Phase cachedPhase = Idle;
+  HealthStamp cachedHealth{};
   unsigned elapsedSlices = 0;
   uint32_t started = 0, next = 0;
   bool connected = false, lastValid = false;
   Packet last{}, cached{};
-  const char *execute(const Packet &, char *json, uint32_t);
+  const char *execute(const Packet &, char *json, uint32_t, HealthStamp &);
   void rollback();
   void expire();
 };
@@ -51,6 +55,14 @@ public:
   void service(uint32_t ms);
   void resetLink();
   void mutedTick() { transfer.codecTick(); }
+  void beforeSend(Packet &reply, const HealthStamp &stamp,
+                  uint32_t (*clock)()) {
+    if (!stamp.affirmative)
+      return;
+    if (clock)
+      transfer.watchdog(clock());
+    transfer.validateHealth(reply, stamp);
+  }
   bool active() const {
     return state.load() == Live && !control && audio.relay;
   }
@@ -61,12 +73,13 @@ public:
       audio.fault();
   }
   bool slice(const Packet *request, Packet &reply, const float in[16][2],
-             float out[16][2]);
+             float out[16][2], HealthStamp *stamp = nullptr);
 
 private:
   Engine &audio;
   Transfer &transfer;
   Packet command{}, response{};
+  HealthStamp responseHealth{};
   enum { Live, Waiting, Complete };
   std::atomic<unsigned> state{Live};
   bool control = false, needsHello = false;

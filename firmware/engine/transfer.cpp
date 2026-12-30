@@ -98,7 +98,25 @@ bool Transfer::committed(uint32_t jointGeneration, bool healthy) {
   offset = 0;
   return true;
 }
-const char *Transfer::execute(const Packet &p, char *json, uint32_t ms) {
+void Transfer::validateHealth(Packet &r, const HealthStamp &stamp) const {
+  if (!stamp.affirmative || r.b[3] != 8 || r.b[35] != 15)
+    return;
+  if (generation.load() == stamp.generation &&
+      phase.load() == (stamp.trial ? Trial : Idle))
+    return;
+
+  // Keep the request sequence and offset, but discard the entire old payload.
+  constexpr char error[] = "{\"code\":\"STATE\"}";
+  constexpr uint16_t size = sizeof error - 1;
+  r.b[35] = 16;
+  r.put(44, size);
+  memset(r.b + 48, 0, 1020 - 48);
+  memcpy(r.b + 48, error, size);
+  r.put(48 + size, crc(r.b + 32, 16 + size));
+  r.seal();
+}
+const char *Transfer::execute(const Packet &p, char *json, uint32_t ms,
+                              HealthStamp &stamp) {
   auto type = p.b[35];
   const auto current = phase.load();
   auto start = p.get(40);
@@ -137,11 +155,13 @@ const char *Transfer::execute(const Packet &p, char *json, uint32_t ms) {
   if (type == 14) {
     if (n)
       return "FORMAT";
+    stamp = {generation.load(), current == Trial,
+             current == Trial || current == Idle};
     snprintf(
         json, 969,
         "{\"generation\":%lu,\"seedHealthy\":%s,\"seedVersion\":\"1.0.0\"}",
-        (unsigned long)(generation + (current == Trial)),
-        current == Trial || current == Idle ? "true" : "false");
+        (unsigned long)(stamp.generation + stamp.trial),
+        stamp.affirmative ? "true" : "false");
     return nullptr;
   }
   if (type == 4) {
@@ -256,7 +276,11 @@ const char *Transfer::execute(const Packet &p, char *json, uint32_t ms) {
   phase = Trial;
   return nullptr;
 }
-bool Transfer::exchange(const Packet &p, Packet &r, uint32_t ms) {
+bool Transfer::exchange(const Packet &p, Packet &r, uint32_t ms,
+                        HealthStamp *report) {
+  HealthStamp stamp{};
+  if (report)
+    *report = {};
   watchdog(ms);
   auto size = p.get<uint16_t>(44);
   auto seq = p.get(36);
@@ -278,6 +302,9 @@ bool Transfer::exchange(const Packet &p, Packet &r, uint32_t ms) {
       memcmp(last.b + 32, p.b + 32, 988) == 0) {
     memcpy(r.b + 32, cached.b + 32, 988);
     r.seal();
+    validateHealth(r, cachedHealth);
+    if (report)
+      *report = cachedHealth;
     return true;
   }
   bool hello = type == 1 && seq == 0;
@@ -285,7 +312,7 @@ bool Transfer::exchange(const Packet &p, Packet &r, uint32_t ms) {
   if (!consume)
     error = "STALE";
   else
-    error = execute(p, json, ms);
+    error = execute(p, json, ms, stamp);
   if (error)
     snprintf(json, sizeof json, "{\"code\":\"%s\"}", error);
   memcpy(r.b + 32, "ZM\1", 3);
@@ -300,10 +327,14 @@ bool Transfer::exchange(const Packet &p, Packet &r, uint32_t ms) {
   if (consume) {
     next = seq + 1;
     last = p;
+    cachedHealth = stamp;
     cachedPhase = phase;
     cached = r;
     lastValid = true;
   }
+  validateHealth(r, stamp);
+  if (report)
+    *report = stamp;
   return true;
 }
 } // namespace engine
@@ -321,6 +352,7 @@ void Endpoint::resetLink() {
 void Endpoint::service(uint32_t ms) {
   transfer.watchdog(ms);
   if (state.load() == Waiting) {
+    responseHealth = {};
     if (command.b[3] == 1) {
       transfer.disconnect();
       float silence[16][2]{};
@@ -330,7 +362,7 @@ void Endpoint::service(uint32_t ms) {
         audio.fault();
     } else {
       control = true;
-      if (!transfer.exchange(command, response, ms))
+      if (!transfer.exchange(command, response, ms, &responseHealth))
         audio.nack(response, 4);
     }
     state.store(Complete);
@@ -340,7 +372,9 @@ void Endpoint::service(uint32_t ms) {
   }
 }
 bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
-                     float out[16][2]) {
+                     float out[16][2], HealthStamp *stamp) {
+  if (stamp)
+    *stamp = {};
   transfer.codecTick();
   memset(out, 0, 128);
   const unsigned current = state.load();
@@ -377,6 +411,9 @@ bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
       if (r.b[3] == 1)
         needsHello = false;
     }
+    transfer.validateHealth(r, responseHealth);
+    if (stamp)
+      *stamp = responseHealth;
     state.store(Live);
     return true;
   }

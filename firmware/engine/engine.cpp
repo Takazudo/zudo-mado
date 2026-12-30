@@ -73,7 +73,8 @@ void Engine::fault() {
   linked = false;
   revision.fetch_add(1);
   tile = 0;
-  misses = window = 0;
+  staleSlices = window = 0;
+  memset(pending, 0, sizeof pending);
 }
 void Engine::unload() {
   fault();
@@ -152,7 +153,7 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
       return;
     }
     ++stats.missing;
-    if (++misses >= 2)
+    if (++staleSlices >= 2)
       return nack(reply, 2);
     // Discard any pending edge after a lost slice and require explicit re-arm.
     silence();
@@ -170,6 +171,9 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
         return nack(reply, 2);
       ++stats.duplicates;
       if (linked && kind == 2) {
+        // An ignored duplicate still costs one observation deadline.
+        if (++staleSlices >= 2)
+          return nack(reply, 2);
         // Advance the codec and consume pending work once, without replaying
         // edges or fabricating a falling edge from an empty observation.
         auto &mv = pending[2].slice.mv;
@@ -191,7 +195,6 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
       fault();
       mado::reset();
       samples.resetAudio();
-      memset(pending, 0, sizeof pending);
       session = e;
       known = linked = true;
       expected = seq + 1;
@@ -206,7 +209,6 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
     if (seq != expected)
       return nack(reply, 2);
     ++expected;
-    misses = 0;
     if (kind == 6 && (p.get<uint64_t>(8) || p.get(20) != 1 ||
                       p.get<uint64_t>(24) || p.b[32] < 1 || p.b[32] > 6 ||
                       !zero(p.b + 33, 3) || !zero(p.b + 40, 980)))
@@ -251,6 +253,7 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
       event.sample = now + 32 + (event.sample - first);
       ahead.events[j] = event;
     }
+    staleSlices = 0;
   }
   advance(reply, in, out);
 }

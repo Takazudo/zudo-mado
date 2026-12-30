@@ -14,7 +14,7 @@ const seed = process.env.LIBDAISY_DIR;
 const include = "firmware/engine";
 const sdk = dir + "/lib";
 const file = dir + "/fixtures";
-let monitor, marker, trial;
+let monitor, marker, trial, health;
 
 test("SDK catalog and native K run SPI audio, independent rendering, MIDI and interrupted WAV prefetch", async () => {
   assert.match(dir, /^\//);
@@ -100,6 +100,7 @@ test("F inner frames survive replay, bad offsets, a split image, trial and a los
   add(6, identity);
   trial = requests.slice();
   add(14);
+  health = requests.at(-1);
   add(7, identity);
   add(13);
   const result = execFileSync(exe, ["transfer"], {
@@ -144,6 +145,37 @@ test("F inner frames survive replay, bad offsets, a split image, trial and a los
     "DIGEST",
   );
 });
+
+test("Fresh SENSOR is required within two slices even with repeated valid packets", () => {
+  assert.match(execFileSync(exe, ["fresh"], { encoding: "utf8" }), /Freshness OK/);
+});
+
+for (const block of [16, 32]) {
+  for (const mode of [
+    "valid", "mailbox", "queued", "arm", "codec", "generation", "committed",
+  ]) {
+    test(`HEALTH at ${block} frames rechecks the trial before transmit (${mode})`, () => {
+      const result = execFileSync(exe, ["health", String(block), mode], {
+        input: Buffer.concat([...trial, health]),
+      });
+      const reply = readSpiControl(result.subarray(-1024));
+      const request = readSpiControl(health);
+      assert.equal(reply.type, 8);
+      assert.equal(reply.epoch, request.epoch);
+      assert.equal(reply.packet.seq, request.packet.seq);
+      const body = JSON.parse(Buffer.from(reply.packet.payload).toString());
+      if (mode === "valid") {
+        assert.equal(reply.packet.type, 15);
+        assert.deepEqual(body, {
+          generation: 1, seedHealthy: true, seedVersion: "1.0.0",
+        });
+      } else {
+        assert.equal(reply.packet.type, 16);
+        assert.deepEqual(body, { code: "STATE" });
+      }
+    });
+  }
+}
 
 test("Delayed storage cannot extend the trial, RESTORE checks the prior resident before THRU reconnect", () => {
   const restore = { boardId: "testboard", slot: 0, digest: monitor.digest };

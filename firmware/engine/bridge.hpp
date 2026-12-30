@@ -12,8 +12,9 @@ struct Bus {
 // Reinitialization runs in the foreground only while both paths are stopped.
 class Bridge {
 public:
-  Bridge(Bus &b, Endpoint &e, Packet &receive, Packet &transmit)
-      : bus(b), endpoint(e), rx(receive), tx(transmit) {}
+  Bridge(Bus &b, Endpoint &e, Packet &receive, Packet &transmit,
+         uint32_t (*clock)() = nullptr)
+      : bus(b), endpoint(e), rx(receive), tx(transmit), clock(clock) {}
   void start() {
     if (!bus.init()) {
       fail();
@@ -63,9 +64,10 @@ public:
       return;
     }
     Packet request{}, response{};
+    HealthStamp stamp;
     const bool send = endpoint.slice(incoming.pop(request) ? &request : nullptr,
-                                     response, in, out);
-    if (overflow.exchange(false) || (send && !outgoing.push(response))) {
+                                     response, in, out, &stamp);
+    if (overflow.exchange(false) || (send && !outgoing.push(response, stamp))) {
       ++stats.overruns;
       endpoint.abort();
       memset(out, 0, 128);
@@ -85,18 +87,21 @@ private:
     bus.relay(false);
   }
   void arm() {
-    if (!outgoing.pop(tx))
+    HealthStamp stamp;
+    if (!outgoing.pop(tx, &stamp))
       tx.start(9, sequence, wireEpoch);
     else
       wireEpoch = tx.get(16);
     tx.put(4, sequence++);
     tx.seal();
+    endpoint.beforeSend(tx, stamp, clock);
     if (!bus.start(tx, rx))
       fail();
   }
   Bus &bus;
   Endpoint &endpoint;
   Packet &rx, &tx;
+  uint32_t (*clock)();
   Queue incoming, outgoing;
   uint32_t sequence = 0, wireEpoch = 0;
   std::atomic<unsigned> retries{0};

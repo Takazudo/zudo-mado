@@ -19,23 +19,32 @@ struct alignas(32) Packet {
   void seal();
 };
 uint32_t crc(const uint8_t *, unsigned);
+// Local metadata only. The SPI envelope remains exactly 1024 bytes.
+struct HealthStamp {
+  uint32_t generation = 0;
+  bool trial = false, affirmative = false;
+};
 struct Queue {
   Packet data[4];
+  HealthStamp health[4]{};
   std::atomic<unsigned> head{0}, tail{0};
   void clear() { tail.store(head.load()); }
-  bool push(const Packet &p) {
+  bool push(const Packet &p, HealthStamp stamp = {}) {
     unsigned h = head.load();
     if (h - tail.load() == 4)
       return false;
     data[h % 4] = p;
+    health[h % 4] = stamp;
     head.store(h + 1);
     return true;
   }
-  bool pop(Packet &p) {
+  bool pop(Packet &p, HealthStamp *stamp = nullptr) {
     unsigned t = tail.load();
     if (t == head.load())
       return false;
     p = data[t % 4];
+    if (stamp)
+      *stamp = health[t % 4];
     tail.store(t + 1);
     return true;
   }
@@ -85,7 +94,7 @@ private:
   bool known = false, confirm = false, midiConfirm = false;
   uint32_t expected = 0;
   Packet lastRx{};
-  unsigned tile = 0, frame = 0, misses = 0, window = 0, gain = 0;
+  unsigned tile = 0, frame = 0, staleSlices = 0, window = 0, gain = 0;
   int initialSkew = 0;
   mado::Route mode = mado::Thru;
   struct Capture {
