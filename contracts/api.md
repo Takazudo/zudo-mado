@@ -1,6 +1,23 @@
 # Local API and application adapters
 
-The base is /api/v1. [Types](../packages/contract/routes.ts) and [dispatch](../packages/contract/routes.mjs) bind identity to A and gallery-api to G. W owns the browser router and site, G gallery, U device, S studio. W resolves route(pathname), selects a Pages adapter, awaits its disposer before the next mount and handles history and visibility. Program links /programs/:id?v=version, /studio?id=…&v=…, /device?id=…&v=…, /publish and /account support direct visits. A missing adapter must show an unavailable state. Keep query parameters out of route matching. IDs in API segments are percent-encoded once including embedded slashes. SPA detail accepts /programs/user/owner/slug. A Launch holds the verified immutable bytes. Never forward cookies, local slots or uploaded files to other origins.
+The base is /api/v1. [Types](../packages/contract/routes.ts) and [dispatch](../packages/contract/routes.mjs) bind identity to A and gallery-api to G.
+
+## Browser page lifetime
+
+W owns history, visibility and navigation, including direct visits, reload and back/forward. Match only `route(url.pathname)`. W mounts / and /account, G mounts /programs, /programs/:id?v=version and /publish, S mounts /studio and U mounts /device. Show unavailable for a missing adapter. A page receives a dedicated root, a URL snapshot, a Launch or explicit undefined, and a required AbortSignal. W owns the controller.
+
+1. On every replacement, advance the navigation generation and synchronously revoke the previous one, including pending resolution or mount. Abort its signal and detach its root from interaction. Only the latest generation may publish UI, change history or start work. Recheck after each await and before side effects, including in queued callbacks. Cleanup may still release resources owned by the retired page.
+2. Serialize handoff. Await any pending mount and call its returned disposer exactly once, even if it resolved after cancellation. A page whose mount fails must finish releasing partial acquisitions before rejecting. A cancelled mount can return a disposer for pending cleanup. On uncertain release, keep the resource blocked.
+3. W must `await dispose()`. A synchronous return completes cleanup immediately. An asynchronous disposer must return the promise covering all cleanup, including pending acquisitions and exclusive resource release. Abort only revokes authority. A throw, rejection or timeout cannot certify release. Keep subsequent mounts blocked and show a shell-owned recovery state until release is established. Never clear a failed handoff just because a newer navigation arrived.
+4. Recheck the generation before mounting the latest target. Skip superseded requests. For A → B → C during A's disposal, C waits for A and B never mounts. W must also guard its own delayed results and errors.
+
+## Direct links and Launch
+
+W resolves `/studio?id=…&v=…` and `/device?id=…&v=…` identically on all navigation paths. Both fields absent opens an empty page. Otherwise require exactly one nonempty value each, a valid [ZM1](ZM1.md) ID and an exact stable version. Reject incomplete, duplicate or malformed pairs. SPA detail accepts /programs/user/owner/slug. Decode query values once and percent-encode each API segment once, including embedded slashes in the ID.
+
+G provides authorized version metadata and bytes through the same-origin API below. W binds both reads to the navigation and exact ID/version. Check the size (at most 65536 bytes), whole-file SHA-256 against the metadata digest and quoted ETag, and decoded ZM1 identity and compatibility before handing off. Ignore stale completions. Show a recoverable error on failure without substituting another version or a previous launch. Give each mount its own byte copy, since Uint8Array is mutable. Keep bytes out of history and URLs. Never forward cookies, local slots or uploaded files to other origins.
+
+## API bindings and endpoints
 
 D1 binding DB stores transactional identity, ownership, versions, moderation and idempotency records. A and G own migrations in db/identity and db/gallery in that order. Private R2 PROGRAMS uses content-addressed objects. Authorize reads against committed D1 visibility even when R2 keys are known. MAIL.send is an injected service, tests take one-time codes from an in-memory @example.test mailbox only. Do not log addresses, codes or sessions. Use isolated Better Auth sessions, same-origin checked mutations, secure HTTP-only SameSite cookies and no-store responses for authenticated or private data. Keep production secrets outside this workspace.
 

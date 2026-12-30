@@ -21,11 +21,14 @@ export type Launch = {
   digest: string;
   bytes: Uint8Array;
 };
+/** Completion releases exclusive resources. See contracts/api.md. */
+export type Dispose = () => void | Promise<void>;
 export type Page = (
   root: HTMLElement,
   url: URL,
-  launch?: Launch,
-) => Promise<() => void>;
+  launch: Launch | undefined,
+  signal: AbortSignal,
+) => Promise<Dispose>;
 export type Pages = Partial<
   Record<"site" | "gallery" | "device" | "studio", Page>
 >;
