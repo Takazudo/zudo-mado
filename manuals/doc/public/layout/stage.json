@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "title": "パネル配置案",
+  "sources": [
+    {
+      "id": "panel",
+      "url": "/layout/panel.wrl",
+      "unit": "mm",
+      "up": "y",
+      "layer": "panel"
+    },
+    {
+      "id": "matrix",
+      "url": "/layout/matrix.wrl",
+      "unit": "mm",
+      "up": "y",
+      "layer": "matrix"
+    },
+    {
+      "id": "io",
+      "url": "/layout/io.wrl",
+      "unit": "mm",
+      "up": "y",
+      "layer": "io"
+    },
+    {
+      "id": "enc",
+      "url": "/layout/enc.wrl",
+      "unit": "mm",
+      "up": "y",
+      "layer": "enc"
+    }
+  ],
+  "layers": [
+    {
+      "id": "panel",
+      "label": "パネル",
+      "explode": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "matrix",
+      "label": "LED",
+      "explode": [
+        0,
+        0,
+        15
+      ]
+    },
+    {
+      "id": "io",
+      "label": "入力・出力",
+      "explode": [
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "id": "enc",
+      "label": "操作子",
+      "explode": [
+        0,
+        0,
+        45
+      ]
+    }
+  ]
+}

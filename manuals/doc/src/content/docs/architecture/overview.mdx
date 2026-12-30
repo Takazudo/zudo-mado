@@ -1,0 +1,13 @@
+---
+title: "処理単位と起動状態"
+description: "ZM1 が定める時間軸と経路。"
+sidebar_position: 2
+---
+
+## 更新の単位
+
+[ZM1](https://github.com/Takazudo/zudo-mado/blob/main/contracts/ZM1.md) の目標は 48 kHz、16 フレーム単位の演算です。コントローラーから入力値と時刻付きイベントを渡し、エンジンは左右の音声と 1,600 サンプルごとの RGB565 画面を作ります。表示が遅れた場合は未完成の画面を捨てて音声を優先します。
+
+## 起動と異常時
+
+起動と障害時はアナログ THRU を選びます。MIX と ENGINE は利用者が明示的に選ぶ設計です。転送中は旧データを保持し、[通信仕様](https://github.com/Takazudo/zudo-mado/blob/main/contracts/transport.md) の照合後に切り替えます。これらの実機動作は未検証です。

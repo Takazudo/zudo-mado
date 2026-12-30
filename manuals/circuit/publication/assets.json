@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "assets": [
+    {
+      "path": "favicon.svg",
+      "reason": "Site favicon shipped by the zudo-doc scaffold; not component evidence or CAD."
+    },
+    {
+      "path": "favicon-16x16.png",
+      "reason": "Scaffold site icon."
+    },
+    {
+      "path": "favicon-32x32.png",
+      "reason": "Scaffold site icon."
+    },
+    {
+      "path": "favicon.ico",
+      "reason": "Scaffold site icon."
+    },
+    {
+      "path": "layout/enc.wrl",
+      "reason": "Original synthetic panel study for this site. Not vendor CAD or evidence."
+    },
+    {
+      "path": "layout/io.wrl",
+      "reason": "Original synthetic panel study for this site. Not vendor CAD or evidence."
+    },
+    {
+      "path": "layout/matrix.wrl",
+      "reason": "Original synthetic panel study for this site. Not vendor CAD or evidence."
+    },
+    {
+      "path": "layout/panel.wrl",
+      "reason": "Original synthetic panel study for this site. Not vendor CAD or evidence."
+    },
+    {
+      "path": "layout/stage.json",
+      "reason": "Original synthetic panel study for this site. Not vendor CAD or evidence."
+    }
+  ]
+}
