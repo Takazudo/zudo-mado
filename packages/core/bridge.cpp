@@ -20,7 +20,7 @@ static uint8_t bytes[65536];
 static Metadata meta;
 static Budget usage;
 extern "C" {
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(MADO_HOST)
 static int16_t pcm[8][192000 * 2];
 int16_t *zm_pcm(unsigned slot) {
   return slot < meta.slots ? pcm[slot] : nullptr;
@@ -113,6 +113,7 @@ int main(int argc, char **argv) {
   // Recovery tests consume the status word for every completed slice.
   // The normal runner and errors before the callback still fail fast.
   bool traceQueue = argc == 2 && !strcmp(argv[1], "--trace-queue");
+  bool assets = argc == 2 && !strcmp(argv[1], "--trace-assets");
   uint32_t size;
   if (fread(&size, sizeof(size), 1, stdin) != 1 || size > 65536 ||
       fread(&meta, sizeof(meta), 1, stdin) != 1 ||
@@ -128,6 +129,24 @@ int main(int argc, char **argv) {
       break;
     if (n != sizeof(input))
       return 101;
+    // Optional host-only fixture after each ordinary slice, outside audio.
+    if (assets) {
+      uint32_t header[4];
+      if (fread(header, sizeof(header), 1, stdin) != 1)
+        return 101;
+      auto [index, frames, rate, channels] = header;
+      if (index) {
+        auto dest = zm_pcm(index - 1);
+        if (!dest || frames > 192000 || channels > 2 || (frames && !channels))
+          return PARAM;
+        unsigned count = frames * channels;
+        if (count && fread(dest, sizeof(int16_t), count, stdin) != count)
+          return 101;
+        int status = zm_attach(index - 1, frames, rate, channels);
+        if (status != (frames ? OK : ASSET))
+          return status ? status : FORMAT;
+      }
+    }
     int e = zm_step();
     if (e && !(traceQueue && e == QUEUE && result.error == QUEUE))
       return e;

@@ -157,27 +157,38 @@ static float fallback(int slot, int p) {
     return sine(p / 128.f) * .6f;
   }
 }
-static float read(int k, int p, int channel) {
-  auto n = plan.nodes[k];
-  auto &s = rt.st[k];
-  if (n.op == op_record) {
-    if (!s.filled)
-      return 0;
-    unsigned start = s.filled == unsigned(n.v) ? s.pos : 0;
-    return rt
-        .rings[n.offset + (start + unsigned(p) % s.filled) % unsigned(n.v)];
-  }
-  int slot = int(n.v);
-  auto t = rt.slots[slot];
-  auto a = t.source;
-  float f = fallback(slot, p % 4096);
-  if (!a.pcm || t.removing)
+// Map the next read position between half-open regions. Rounding a
+// position just below the end must not spill into the following slice.
+static float remap(float p, float lo, float hi, float begin, float end) {
+  float mapped = begin + ((p - lo) / (hi - lo)) * (end - begin);
+  return mapped < end ? mapped : nextafterf(end, begin);
+}
+template <class Reader>
+static float interpolate(float cursor, float end, Reader read) {
+  int p = int(cursor);
+  float a = read(p);
+  return p + 1 < end ? a + (read(p + 1) - a) * (cursor - p) : a;
+}
+static float assetSample(int slot, int channel, const State &s, bool slice) {
+  const auto &t = rt.slots[slot];
+  if (!t.source.pcm || t.removing)
     rt.assetWarning = true;
-  if (!a.pcm)
-    return f;
-  float raw =
-      a.pcm[(p % a.frames) * a.channels + (channel % a.channels)] / 32768.f;
-  return f + (raw - f) * (t.blend / 240.f);
+  float pcm = 0;
+  if (t.source.pcm) {
+    const auto &a = t.source;
+    pcm = interpolate(s.a, s.c, [&](int p) {
+      return a.pcm[p * a.channels + channel % a.channels] / 32768.f;
+    });
+    if (t.blend == 240)
+      return pcm;
+  }
+  // During the crossfade, play the fallback at the same fractional
+  // position in the latched region as when it becomes the sole source.
+  float begin = slice ? s.key * 256 : 0;
+  float end = slice ? begin + 256 : 4096;
+  float cursor = s.filled == 4096 ? s.a : remap(s.a, s.b, s.c, begin, end);
+  float f = interpolate(cursor, end, [&](int p) { return fallback(slot, p); });
+  return f + (pcm - f) * (t.blend / 240.f);
 }
 static void player(int i) {
   auto &n = plan.nodes[i];
@@ -204,15 +215,25 @@ static void player(int i) {
        scrub = !grain && n.mode == 2;
   if (grain && n.mode == 1)
     speed = -fabsf(speed);
-  if (gate > 0 || (!s.started && (loop || scrub))) {
+  bool trigger = gate > 0 || (!s.started && (loop || scrub));
+  if (trigger) {
     s.started = s.on = true;
     s.pos = 0;
-    int cell = int(pos * 16);
-    if (cell > 15)
-      cell = 15;
-    s.b = slice ? float(cell * frames / 16) : 0;
-    s.c = slice ? float((cell + 1) * frames / 16) : float(frames);
-    s.a = slice ? s.b : pos * (frames - 1);
+    s.key = pos < 1 ? int(pos * 16) : 15;
+  }
+  if (trigger || (s.on && buf.op == op_asset && frames != s.filled)) {
+    float begin = slice ? s.key * frames / 16 : 0;
+    float end = slice ? (s.key + 1) * frames / 16 : frames;
+    // Even the shortest legal PCM needs a valid frame for its region.
+    if (buf.op == op_asset && end <= begin)
+      end = begin + 1;
+    if (trigger)
+      s.a = slice ? begin : pos * (frames - 1);
+    else
+      s.a = remap(s.a, s.b, s.c, begin, end);
+    s.b = begin;
+    s.c = end;
+    s.filled = frames;
   }
   if (gate <= -2 && grain)
     s.on = false;
@@ -223,10 +244,16 @@ static void player(int i) {
   s.last = pos;
   if (s.a < 0 || s.a >= frames)
     s.a = 0;
-  int p = int(s.a);
-  float a = read(k, p, int(n.v)),
-        b = read(k, p + 1 < int(frames) && p + 1 < s.c ? p + 1 : p, int(n.v));
-  z[0] = a + (b - a) * (s.a - p);
+  if (buf.op == op_asset)
+    z[0] = assetSample(int(buf.v), int(n.v), s, slice);
+  else {
+    auto &record = rt.st[k];
+    unsigned start = frames == unsigned(buf.v) ? record.pos : 0;
+    z[0] = interpolate(s.a, s.c, [&](int p) {
+      unsigned offset = (start + unsigned(p) % frames) % unsigned(buf.v);
+      return rt.rings[buf.offset + offset];
+    });
+  }
   z[1] = s.a / frames;
   if (grain && n.mode == 2)
     z[0] *= hann[s.pos % 1024];
