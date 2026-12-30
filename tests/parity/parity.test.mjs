@@ -228,7 +228,21 @@ test("ten-second pack harness produces 300 complete frames and repeatable input 
 });
 test("two simultaneous MIDI notes, sustain and oldest-slot stealing", async () => {
   const { graph, trace: t } = fixture("voice");
+  // Make both slots explicit audio dependencies.
+  const [sink] = graph.nodes.splice(
+    graph.nodes.findIndex((n) => n.op === "out"),
+    1,
+  );
+  const second = graph.nodes.length;
   graph.nodes.push({ ...graph.nodes[t.probe], value: 1 });
+  graph.nodes.push({
+    op: "signal",
+    mode: 0,
+    value: 0,
+    inputs: [{ node: second, port: 1 }],
+  });
+  sink.inputs[1] = { node: second + 1, port: 0 };
+  graph.nodes.push(sink);
   const events = [
     { at: 15, type: 6, a: 54, b: 80 },
     { at: 15, type: 6, a: 64, b: 100 },
@@ -242,7 +256,7 @@ test("two simultaneous MIDI notes, sustain and oldest-slot stealing", async () =
   const b = await parity(graph, {
     samples: 96,
     events,
-    probe: graph.nodes.length - 1,
+    probe: second,
   });
   assert.deepEqual(
     a.probes.map((z) => [z[0], z[2]]),

@@ -36,6 +36,8 @@ struct Plan {
   Node nodes[128];
   Metadata meta;
   int n, root, voices;
+  int ticks, commits;
+  uint8_t tick[128], commit[128], transform[128];
   Budget usage;
 };
 extern Plan plan;
@@ -47,12 +49,10 @@ struct State {
   bool on, started;
   zm1_event message;
 };
-struct Spectrum {
-  float data[1024], prior[512];
-};
-struct Grid {
-  float cells[512], prev[512];
-};
+// A field costs 16 units, an FFT costs 32. Pack fields from the
+// beginning and transforms from the end of the same 512-unit arena.
+constexpr int fieldWords = 1792;
+constexpr int arenaWords = 32 * fieldWords;
 struct Slot {
   Source source;
   int blend;
@@ -72,10 +72,9 @@ struct Runtime {
   State st[128];
   float ports[384], params[32];
   float rings[1048576];
-  Spectrum spectra[16];
-  float re[1024], im[1024];
-  Grid grids[32];
-  float scratch[512];
+  float arena[arenaWords];
+  float voronoi[512];
+  uint32_t strikes[32][16];
   Slot slots[8];
   Timer timers[256];
   int pending;
@@ -104,6 +103,7 @@ inline bool action() {
   ++rt.actions;
   return true;
 }
+void prepareVisual();
 void visualReset();
 void snapshot();
 void visualTick(int);

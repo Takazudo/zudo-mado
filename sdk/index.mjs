@@ -64,6 +64,13 @@ export function builder(meta) {
 export function budget(graph, available = 255) {
   const limits = validate(graph, version, available);
   const count = (op) => graph.nodes.filter((n) => n.op === op).length;
+  if (
+    !(graph.meta.capabilities & 4) &&
+    graph.nodes.some(
+      (n) => n.op === "transport" || (n.op === "sequence" && n.mode === 3),
+    )
+  )
+    throw Error("CAPABILITY");
   if (count("grain") > 16) throw Error("BUDGET");
   return {
     ...limits,

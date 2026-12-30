@@ -24,8 +24,9 @@ void queue(zm1_event e) {
     for (int j = 0; j < bus.count; j++) {
       auto &q = bus.queue[j];
       if (q.channel == e.channel && q.type == ZM_CC && q.a == e.a) {
-        q.b = e.b;
-        return;
+        // Supersede the unsent event at the new event's FIFO position.
+        memmove(&q, &q + 1, (--bus.count - j) * sizeof(q));
+        break;
       }
     }
   if (bus.count >= (e.type == ZM_OFF ? 128 : 96)) {

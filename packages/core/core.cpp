@@ -57,7 +57,9 @@ Error loadVerified(const uint8_t *file, size_t len, const Metadata &meta,
     auto &t = spec[n.op];
     if (n.mode >= t.modes)
       return PORT;
-    if (t.cap & ~meta.capabilities)
+    if ((t.cap & ~meta.capabilities) ||
+        ((n.op == op_transport || (n.op == op_sequence && n.mode == 3)) &&
+         !(meta.capabilities & 4)))
       return CAPABILITY;
     if (!isfinite(n.v) || fabsf(n.v) > 1e6f)
       return PARAM;
@@ -81,16 +83,11 @@ Error loadVerified(const uint8_t *file, size_t len, const Metadata &meta,
     p.usage.cost += t.cost;
     if (p.usage.cost > 512 || p.usage.ringBytes > sizeof(rt.rings))
       return BUDGET;
-    if (n.op == op_fft)
-      n.offset = spectra++;
+
     if (n.op == op_field)
       n.offset = fields++;
     if (n.op == op_grain && ++grains > 16)
       return BUDGET;
-    if (n.op == op_sequence && n.mode == 3 && !p.voices)
-      p.voices = 1;
-    if (n.op == op_voice && int(n.v) >= p.voices)
-      p.voices = int(n.v) + 1;
     int d = 1;
     for (int j = 0; j < 5; j++) {
       int k = r[j * 2 + 6], port = r[j * 2 + 7];
@@ -113,6 +110,21 @@ Error loadVerified(const uint8_t *file, size_t len, const Metadata &meta,
     if (d > 4096)
       return BUDGET;
     draws[i] = d;
+    if (n.op == op_fft) {
+      p.transform[i] = i;
+      for (int k = 0; k < i; ++k)
+        if (p.nodes[k].op == op_fft && p.nodes[k].ref[0] == n.ref[0]) {
+          p.transform[i] = k;
+          break;
+        }
+      if (p.transform[i] == i)
+        n.offset = spectra++;
+    }
+    if (n.op == op_previous || n.op == op_delay)
+      p.commit[p.commits++] = i;
+    if (n.op != op_const && n.op != op_idle && n.op != op_silence &&
+        n.op != op_geometry && n.op != op_layer && n.op != op_display)
+      p.tick[p.ticks++] = i;
     if (n.op == op_out)
       audioSinks++;
     if (n.op == op_display) {
@@ -123,27 +135,59 @@ Error loadVerified(const uint8_t *file, size_t len, const Metadata &meta,
   }
   if (frames != 1 || audioSinks != 1)
     return OUTPUT;
+  // Only paths to a sink may size the MIDI allocator. Walk backwards
+  // including delayed feedback, visiting each node once at load time.
+  bool live[128]{};
+  int work[128], top = 0;
+  auto mark = [&](int i) {
+    if (!live[i]) {
+      live[i] = true;
+      work[top++] = i;
+    }
+  };
+  for (int i = 0; i < p.n; ++i) {
+    auto op = p.nodes[i].op;
+    if (op == op_out || op == op_display || op == op_send)
+      mark(i);
+  }
+  while (top) {
+    auto &node = p.nodes[work[--top]];
+    if (node.op == op_voice && p.nodes[node.ref[0] / 3].op == op_midi &&
+        node.v >= p.voices)
+      p.voices = int(node.v) + 1;
+    if (node.op == op_sequence && node.mode == 3) {
+      auto &length = p.nodes[node.ref[1] / 3];
+      int slots = length.op == op_const ? int(clamp(length.v, 1, 16)) : 16;
+      if (slots > p.voices)
+        p.voices = slots;
+    }
+    for (int j = 0; spec[node.op].in[j]; ++j)
+      mark(node.ref[j] / 3);
+  }
   p.usage.stateBytes = 512 * 1024;
   plan = p;
+  prepareVisual();
   reset();
   return OK;
 }
 static void clearState() {
   flush();
-  memset(rt.st, 0, sizeof(rt.st));
+  memset(rt.st, 0, plan.n * sizeof(State));
   memset(rt.ports, 0, sizeof(rt.ports));
   memset(rt.voices, 0, sizeof(rt.voices));
   memset(rt.sustain, 0, sizeof(rt.sustain));
-  memset(rt.high, 0, sizeof(rt.high));
-  memset(rt.grids, 0, sizeof(rt.grids));
-  memset(rt.spectra, 0, sizeof(rt.spectra));
+  memset(rt.strikes, 0, sizeof(rt.strikes));
+  // Arena readers use their fill counters to invalidate old history.
   rt.pending = rt.queued = rt.ticks = rt.received = rt.ramp = 0;
   rt.age = 0;
   rt.running = false;
   rt.mix = rt.target = 0;
   rt.fault = OK;
-  for (int i = 0; i < plan.n; i++)
+  for (int i = 0; i < plan.n; i++) {
     rt.st[i].rng = seedFor(plan.meta.seed, i);
+    if (plan.nodes[i].op == op_const)
+      *out(i) = plan.nodes[i].v;
+  }
 }
 void panic() {
   clearState();
@@ -155,6 +199,7 @@ void disconnect() {
 }
 void reset() {
   disconnect();
+  memset(rt.high, 0, sizeof(rt.high));
   rt.now = 0;
   restartMidi();
   for (int i = 0; i < plan.meta.parameters; i++)
@@ -191,11 +236,6 @@ Error attach(unsigned i, Source s) {
     return ASSET;
   slot = {s, 0, false};
   return OK;
-}
-static int priority(int type) {
-  return type == ZM_PANIC || type == ZM_STOP                  ? 0
-         : type == ZM_OFF || type == ZM_FALL || type == ZM_UP ? 1
-                                                              : 2;
 }
 Error enqueue(zm1_event e) {
   if (e.sample < rt.now)
@@ -251,28 +291,50 @@ static bool inputs(const zm1_slice &s, int k) {
   int n = 0;
   while (n < rt.queued && rt.events[n].sample == rt.now)
     n++;
-  for (int p = 0; p < 3; p++)
-    for (int i = 0; i < n; i++) {
-      auto e = rt.events[i];
-      if (priority(e.type) != p)
-        continue;
-      if (e.type == ZM_PANIC || e.type == ZM_STOP) {
-        int phase = rt.ticks;
-        panic();
-        if (e.type == ZM_STOP)
-          rt.ticks = phase;
-        return false;
-      }
-      if (e.type <= 2) {
-        rt.high[e.channel] = e.type == ZM_RISE;
-        rt.edges[e.channel] = e.type == ZM_RISE ? 1 : -1;
-      } else if (e.type == ZM_TURN)
-        rt.turn[e.channel] += e.a;
-      else if (e.type <= 5)
-        rt.push[e.channel] = e.type == ZM_DOWN ? 1 : -1;
-      else
-        receive(e);
+  // Panic aborts the queue. Stop is a transport event and preserves
+  // accepted external work, including later ordinals at this timestamp.
+  for (int i = 0; i < n; ++i)
+    if (rt.events[i].type == ZM_PANIC) {
+      panic();
+      return false;
     }
+  // A deferred attack moves at most once, so at most 2*n visits.
+  for (int i = 0, visits = 0; i < n && visits < 2 * n; ++i, ++visits) {
+    auto e = rt.events[i];
+    if (e.type == ZM_STOP) {
+      int phase = rt.ticks, queued = rt.queued;
+      panic();
+      rt.ticks = phase;
+      rt.queued = queued;
+      continue;
+    }
+    // Defer only conflicting attacks. Never move an Off across a pedal.
+    if (e.type == ZM_ON) {
+      int last = i;
+      for (int j = i + 1; j < n; ++j) {
+        auto q = rt.events[j];
+        if (q.type == ZM_STOP)
+          break;
+        if (q.type == ZM_OFF && q.a == e.a && q.channel == e.channel)
+          last = j;
+      }
+      if (last != i) {
+        memmove(rt.events + i, rt.events + i + 1, (last - i) * sizeof(e));
+        rt.events[last] = e;
+        --i;
+        continue;
+      }
+    }
+    if (e.type <= 2) {
+      rt.high[e.channel] = e.type == ZM_RISE;
+      rt.edges[e.channel] = e.type == ZM_RISE ? 1 : -1;
+    } else if (e.type == ZM_TURN)
+      rt.turn[e.channel] += e.a;
+    else if (e.type <= 5)
+      rt.push[e.channel] = e.type == ZM_DOWN ? 1 : -1;
+    else
+      receive(e);
+  }
   if (n) {
     rt.queued -= n;
     memmove(rt.events, rt.events + n, rt.queued * sizeof(zm1_event));
@@ -299,8 +361,9 @@ Error audio(const zm1_slice &s, Block &b) {
           } else if (slot.blend < 240)
             slot.blend++;
         }
-      for (int i = 0; i < plan.n; i++) {
-        auto n = plan.nodes[i];
+      for (int t = 0; t < plan.ticks; t++) {
+        int i = plan.tick[t];
+        auto &n = plan.nodes[i];
         auto z = out(i);
         switch (n.op) {
         case op_cv:
@@ -317,9 +380,6 @@ Error audio(const zm1_slice &s, Block &b) {
           break;
         case op_param:
           *z = rt.params[int(n.v)];
-          break;
-        case op_const:
-          *z = n.v;
           break;
         case op_out:
           wet[0] = sample(in(i, 0));
@@ -339,15 +399,8 @@ Error audio(const zm1_slice &s, Block &b) {
         case op_field:
         case op_particle:
         case op_color:
-        case op_geometry:
         case op_raster:
-        case op_layer:
-        case op_display:
           visualTick(i);
-          break;
-        case op_idle:
-        case op_silence:
-          *z = 0;
           break;
         default:
           if ((n.op >= op_math && n.op <= op_noise) || n.op >= op_schedule)
@@ -380,7 +433,8 @@ Error audio(const zm1_slice &s, Block &b) {
         }
       }
       if (result == OK) {
-        for (int i = 0; i < plan.n; i++) {
+        for (int t = 0; t < plan.commits; t++) {
+          int i = plan.commit[t];
           auto &n = plan.nodes[i];
           auto &st = rt.st[i];
           if (n.op == op_previous)

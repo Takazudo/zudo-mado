@@ -55,6 +55,7 @@ enum Op { ${operators.map((o) => "op_" + o.name + "=" + o.opcode)} };
 struct Spec{const char *in,*out;int modes,cost,cap,limit[10];};
 inline constexpr Spec spec[]={{},${ops.join(",\n")}};
 inline constexpr float wave[]={${table((i) => Math.sin((i * Math.PI) / 1024), 2049)}};
+inline constexpr uint16_t reverse10[]={${Array.from({ length: 1024 }, (_, i) => parseInt(i.toString(2).padStart(10, "0").split("").reverse().join(""), 2)).join(",")}};
 inline constexpr float hann[]={${table((i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 1023), 1024)}};
 }`,
 );

@@ -1,32 +1,43 @@
 #include "internal.hpp"
 namespace mado {
 static void fft(int i, float x) {
-  auto n = plan.nodes[i];
-  auto &s = rt.st[i];
-  auto &f = rt.spectra[n.offset];
+  auto &n = plan.nodes[i];
+  // All features of the same signal share one transform and prior frame.
+  int owner = plan.transform[i];
+  auto &s = rt.st[owner];
   auto z = out(i);
-  f.data[s.pos++] = x;
-  s.pos %= 1024;
-  if (s.filled < 1024)
-    ++s.filled;
-  z[1] = 0;
-  if (s.filled < 1024 || s.pos % 512)
+  unsigned feature = n.mode == 2 ? 16 : 8 * n.mode + int(n.v);
+  if (owner != i) {
+    z[1] = out(owner)[1];
+    if (z[1])
+      z[0] = s.history[feature];
     return;
-  float *r = rt.re, *im = rt.im;
-  for (int k = 0, j = 0; k < 1024; k++) {
-    r[j] = f.data[(s.pos + k) % 1024] * hann[k];
-    im[j] = 0;
-    int bit = 512;
-    while (j & bit) {
-      j ^= bit;
-      bit >>= 1;
-    }
-    j |= bit;
   }
-  for (int len = 2; len <= 1024; len *= 2) {
-    for (int base = 0; base < 1024; base += len)
-      for (int j = 0; j < len / 2; j++) {
-        int a = base + j, b = a + len / 2, t = j * 2048 / len;
+  float *f = rt.arena + arenaWords - (n.offset + 1) * 2 * fieldWords;
+  // Pipeline one completed window over the next hop. Copy the oldest
+  // 16 samples before overwriting one ring entry. The first window has
+  // 512 zeros of pre-roll, so no stale pool data survives panic or reset.
+  unsigned pos = s.pos, phase = pos & 511;
+  float *data = f, *r = f + 1024, *im = f + 2048, *prior = f + 3072;
+  z[1] = 0;
+  if (s.filled >= 512) {
+    if (phase < 64) {
+      unsigned start = pos - phase;
+      for (unsigned k = phase * 16; k < phase * 16 + 16; ++k) {
+        int j = reverse10[k];
+        r[j] = !s.started && k < 512 ? 0 : data[(start + k) & 1023] * hann[k];
+        im[j] = 0;
+      }
+      if (!phase) {
+        memset(s.history, 0, 17 * sizeof(float));
+        s.a = s.b = 0;
+      }
+    } else if (phase < 384) {
+      unsigned stage = (phase - 64) >> 5, half = 1u << stage;
+      unsigned first = (phase & 31) * 16;
+      for (unsigned k = first; k < first + 16; ++k) {
+        unsigned j = k & (half - 1), a = 2 * k - j, b = a + half;
+        unsigned t = j << (10 - stage);
         float cs = wave[t + 512], sn = -wave[t];
         float u = r[b] * cs - im[b] * sn, v = r[b] * sn + im[b] * cs;
         r[b] = r[a] - u;
@@ -34,19 +45,29 @@ static void fft(int i, float x) {
         im[b] = im[a] - v;
         im[a] += v;
       }
+    } else {
+      int first = (phase - 384) * 4;
+      for (int k = first ? first : 1; k < first + 4; ++k) {
+        float mag = sqrtf(r[k] * r[k] + im[k] * im[k]) / 256;
+        s.a += mag;
+        s.b += mag * k;
+        int band = k < 4 ? 0 : 30 - __builtin_clz(unsigned(k));
+        s.history[band] += mag;
+        s.history[band + 8] += fmaxf(0, mag - (s.started ? prior[k] : 0));
+        prior[k] = mag;
+      }
+      if (phase == 511) {
+        s.history[16] = s.a ? s.b * 46.875f / s.a : 0;
+        z[0] = s.history[feature];
+        z[1] = 1;
+        s.started = true;
+      }
+    }
+  } else {
+    ++s.filled;
   }
-  float mass = 0, weighted = 0, band = 0;
-  int start = int(n.v) ? 2 << int(n.v) : 1;
-  for (int k = 1; k < 512; k++) {
-    float mag = sqrtf(r[k] * r[k] + im[k] * im[k]) / 256;
-    mass += mag;
-    weighted += mag * k;
-    if (k >= start && k < (4 << int(n.v)))
-      band += n.mode == 1 ? fmaxf(0, mag - f.prior[k]) : mag;
-    f.prior[k] = mag;
-  }
-  z[0] = n.mode == 2 ? (mass ? weighted * 46.875f / mass : 0) : band;
-  z[1] = 1;
+  data[pos] = x;
+  s.pos = (pos + 1) & 1023;
 }
 static void analyse(int i, float a, float b) {
   auto &s = rt.st[i];
@@ -136,7 +157,7 @@ static float read(int k, int p, int channel) {
   return f + (raw - f) * (t.blend / 240.f);
 }
 static void player(int i) {
-  auto n = plan.nodes[i];
+  auto &n = plan.nodes[i];
   auto &s = rt.st[i];
   int k = src(i, 0);
   auto buf = plan.nodes[k];
@@ -197,7 +218,7 @@ static void player(int i) {
   }
 }
 void dsp(int i) {
-  auto n = plan.nodes[i];
+  auto &n = plan.nodes[i];
   auto &s = rt.st[i];
   auto z = out(i);
   int m = n.mode;

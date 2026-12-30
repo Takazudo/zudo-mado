@@ -27,58 +27,66 @@ float hue(float h, float s, float v) {
   return v * (1 - s * clamp(2 - fabsf(frac(h) * 6 - 3)));
 }
 void field(int i, float a, float b, float c) {
-  auto n = plan.nodes[i];
-  auto &g = rt.grids[n.offset];
+  auto &n = plan.nodes[i];
+  float *pool = rt.arena + fieldWords * n.offset;
   auto &s = rt.st[i];
   float *z = out(i);
   z[1] = 0;
   int x = int(clamp(b, 0, 31)), y = int(clamp(c, 0, 15)), p = y * 32 + x;
   if (n.mode == 2) {
-    if (!s.started) {
-      s.started = true;
-      for (int cell = 0; cell < 512; cell++) {
-        int nearest = 0;
-        float distance = 1e6f;
-        uint32_t r = plan.meta.seed;
-        for (int j = 0; j < 12; j++) {
-          float dx = cell % 32 - 32 * random01(r),
-                dy = cell / 32 - 16 * random01(r), d = dx * dx + dy * dy;
-          if (d < distance) {
-            distance = d;
-            nearest = j;
-          }
-        }
-        g.cells[cell] = nearest / 11.f;
-      }
-    }
-    int near = int(g.cells[p] * 11 + .5f);
+    z[0] = rt.voronoi[p];
+    int near = int(z[0] * 11 + .5f);
     z[1] = near != s.key;
     s.key = near;
-    z[0] = near / 11.f;
-    g.cells[p] = z[0];
     return;
   }
-  if (a > 0)
-    g.cells[p] = 1;
-  if (rt.now % 1600 && a <= 0)
-    return;
-  float sum = 0;
-  for (int k = 0; k < 512; k++) {
+  // Rotate three generations and advance one cell per sample. A hit
+  // never initiates a whole grid traversal in the callback.
+  float *f = pool + s.pos * 512;
+  float *prev = pool + ((s.pos + 2) % 3) * 512;
+  float *next = pool + ((s.pos + 1) % 3) * 512;
+  int k = s.step;
+  // Queue strikes for cells not yet visited, including the first generation.
+  // Later arrivals update the completed cell and its running energy directly.
+  auto hits = rt.strikes[n.offset];
+  if (a > 0) {
+    if (p >= k || (s.started && k >= 512 && p >= k - 512))
+      hits[p / 32] |= 1u << (p % 32);
+    else {
+      s.a += 1 - fabsf(next[p]);
+      next[p] = 1;
+    }
+  }
+  auto strike = [&](int j) {
+    uint32_t bit = 1u << (j % 32);
+    bool hit = hits[j / 32] & bit;
+    hits[j / 32] &= ~bit;
+    return hit;
+  };
+  if (++s.step == 1600)
+    s.step = 0;
+  if (k == 0) {
+    s.a = 0;
+    s.on = false;
+  }
+  if (k < 512) {
     int left = k % 32 ? k - 1 : k + 31, right = k % 32 == 31 ? k - 31 : k + 1,
         up = (k + 480) % 512, down = (k + 32) % 512;
-    auto f = g.cells;
-    float neighbors = f[left] + f[right] + f[up] + f[down], v = f[k];
+    auto read = [&](int j) { return s.filled ? f[j] : 0.f; };
+    float neighbors = read(left) + read(right) + read(up) + read(down);
+    float v = read(k);
     switch (n.mode) {
     case 0: {
-      int count = int(neighbors + f[(left + 32) % 512] + f[(right + 32) % 512] +
-                      f[(left + 480) % 512] + f[(right + 480) % 512]);
+      int count = int(neighbors + read((left + 32) % 512) +
+                      read((right + 32) % 512) + read((left + 480) % 512) +
+                      read((right + 480) % 512));
       v = count == 3 || (v && count == 2);
-      if (v && !f[k])
-        z[1] = 1;
+      if (v && !read(k))
+        s.on = true;
       break;
     }
     case 1:
-      v = sample((.5f * neighbors - g.prev[k]) * .965f);
+      v = sample((.5f * neighbors - (s.filled > 1 ? prev[k] : 0)) * .965f);
       break;
     case 3:
       v = .9f * v + .1f * random01(s.rng);
@@ -86,28 +94,34 @@ void field(int i, float a, float b, float c) {
     case 4:
       if (k >= 480) {
         if (v > .5f)
-          z[1] = 1;
+          s.on = true;
         v *= .7f;
-      } else if (f[down] < .1f)
+      } else if (read(down) < .1f)
         v = 0;
-      if (k >= 32 && f[up] > .1f && f[k] < .1f)
-        v = f[up];
+      if (k >= 32 && read(up) > .1f && read(k) < .1f)
+        v = read(up);
       break;
     }
-    rt.scratch[k] = v;
-    sum += fabsf(v);
+    if (strike(k))
+      v = 1;
+    next[k] = v;
+    s.a += fabsf(v);
+    if (k == 511)
+      s.started = !n.mode && !s.a;
+  } else if (k < 1024 && s.started) {
+    next[k - 512] = strike(k - 512) || random01(s.rng) < .2f;
+    s.a += next[k - 512];
   }
-  if (!n.mode && !sum)
-    for (int k = 0; k < 512; k++) {
-      rt.scratch[k] = random01(s.rng) < .2f;
-      sum += rt.scratch[k];
-    }
-  memcpy(g.prev, g.cells, sizeof(g.prev));
-  memcpy(g.cells, rt.scratch, sizeof(g.cells));
-  z[0] = sum / 512;
+  if (k == 1599) {
+    s.pos = (s.pos + 1) % 3;
+    if (s.filled < 2)
+      ++s.filled;
+    z[0] = s.a / 512;
+    z[1] = s.on;
+  }
 }
 bool coverage(int i, const Command &c, int x, int y) {
-  auto n = plan.nodes[i];
+  auto &n = plan.nodes[i];
   int m = n.mode;
   int dx = x - c.x, dy = y - c.y;
   if (n.op == op_raster) {
@@ -158,6 +172,27 @@ uint16_t add(uint16_t a, uint16_t b) {
          (v > 31 ? 31 : v);
 }
 } // namespace
+void prepareVisual() {
+  for (int i = 0; i < plan.n; ++i) {
+    if (plan.nodes[i].op == op_field && plan.nodes[i].mode == 2) {
+      for (int cell = 0; cell < 512; cell++) {
+        int nearest = 0;
+        float distance = 1e6f;
+        uint32_t r = plan.meta.seed;
+        for (int j = 0; j < 12; j++) {
+          float dx = cell % 32 - 32 * random01(r),
+                dy = cell / 32 - 16 * random01(r), d = dx * dx + dy * dy;
+          if (d < distance) {
+            distance = d;
+            nearest = j;
+          }
+        }
+        rt.voronoi[cell] = nearest / 11.f;
+      }
+      return;
+    }
+  }
+}
 void visualReset() {
   pic.index = pic.missed = 0;
   __atomic_store_n(&pic.ready, 0, __ATOMIC_RELEASE);
@@ -166,7 +201,7 @@ void visualReset() {
 unsigned dropped() { return pic.missed; }
 const uint16_t *front() { return pic.buffers[pic.index]; }
 void visualTick(int i) {
-  auto n = plan.nodes[i];
+  auto &n = plan.nodes[i];
   auto &s = rt.st[i];
   float a = in(i, 0), b = in(i, 1), c = in(i, 2);
   auto z = out(i);
@@ -229,9 +264,16 @@ void snapshot() {
   for (int i = 0; i < plan.n; i++) {
     auto &n = plan.nodes[i];
     auto &s = rt.st[i];
-    if (n.op == op_field)
-      memcpy(pic.cells[n.offset], rt.grids[n.offset].cells,
-             sizeof(Grid::cells));
+    if (n.op == op_field) {
+      auto target = pic.cells[n.offset];
+      if (n.mode == 2)
+        memcpy(target, rt.voronoi, sizeof(rt.voronoi));
+      else if (s.filled)
+        memcpy(target, rt.arena + n.offset * fieldWords + s.pos * 512,
+               sizeof(rt.voronoi));
+      else
+        memset(target, 0, sizeof(rt.voronoi));
+    }
     if (n.op != op_geometry && n.op != op_raster)
       continue;
     auto &cmd = pic.cmd[i];

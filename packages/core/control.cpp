@@ -5,6 +5,11 @@ static void schedule(int i, float a, float b, float c) {
   int m = plan.nodes[i].mode;
   auto &z = *out(i);
   z = 0;
+  if (m == 2) {
+    if (a > 0 && random01(s.rng) < clamp(c) && action())
+      z = a;
+    return;
+  }
   for (int j = rt.pending - 1; j >= 0; j--) {
     auto &t = rt.timers[j];
     if (t.node != i || t.due > rt.now)
@@ -19,11 +24,6 @@ static void schedule(int i, float a, float b, float c) {
   }
   if (a <= 0)
     return;
-  if (m == 2) {
-    if (random01(s.rng) < clamp(c))
-      z = a;
-    return;
-  }
   if (!action() || rt.pending + rt.queued >= 256) {
     rt.fault = QUEUE;
     return;
@@ -217,7 +217,7 @@ void controls(int i) {
       if (m == 3) {
         int active[16], k = 0;
         for (auto v : rt.voices)
-          if (v.on)
+          if (v.on && k < steps)
             active[k++] = v.key;
         if (!k)
           break;

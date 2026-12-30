@@ -2,7 +2,7 @@
 import struct
 import sys
 from elftools.elf.elffile import ELFFile
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS
+from unicorn import UC_HOOK_BLOCK, Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS
 from unicorn.arm_const import (
     UC_CPU_ARM_CORTEX_M7, UC_ARM_REG_C1_C0_2, UC_ARM_REG_FPEXC,
     UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_PC
@@ -41,13 +41,39 @@ if call("zm_load", size):
     raise RuntimeError("load failed")
 dest.write(cpu.mem_read(meta, 400))
 dest.write(cpu.mem_read(usage, 16))
+# Count Thumb instructions in translated blocks, including predicated slots.
+# This is an instruction budget check, not a cycle-accurate hardware model.
+sizes = {}
+profile = "--profile" in sys.argv
+counts = []
+
+
+def count_block(cpu, pc, size, _):
+    global instructions
+    key = (pc, size)
+    if key not in sizes:
+        code = cpu.mem_read(pc, size)
+        i = n = 0
+        while i < size:
+            i += 4 if code[i + 1] >= 0xe8 else 2
+            n += 1
+        sizes[key] = n
+    instructions += sizes[key]
+
+
+if profile:
+    cpu.hook_add(UC_HOOK_BLOCK, count_block)
 while data := source.read(1136):
     if len(data) != 1136:
         raise RuntimeError("short input")
     cpu.mem_write(block, data)
-    if call("zm_step"):
-        raise RuntimeError("audio failed")
+    instructions = 0
+    if status := call("zm_step"):
+        sys.exit(status)
+    counts.append(instructions)
     output = cpu.mem_read(result, 632)
     dest.write(output)
     if output[608]:
         dest.write(cpu.mem_read(call("zm_front"), 4096))
+if profile:
+    print(*counts, file=sys.stderr)
