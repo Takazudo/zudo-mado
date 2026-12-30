@@ -109,7 +109,10 @@ int zm_render() { return render(); }
 }
 #ifdef MADO_HOST
 #include <stdio.h>
-int main() {
+int main(int argc, char **argv) {
+  // Recovery tests consume the status word for every completed slice.
+  // The normal runner and errors before the callback still fail fast.
+  bool traceQueue = argc == 2 && !strcmp(argv[1], "--trace-queue");
   uint32_t size;
   if (fread(&size, sizeof(size), 1, stdin) != 1 || size > 65536 ||
       fread(&meta, sizeof(meta), 1, stdin) != 1 ||
@@ -125,7 +128,8 @@ int main() {
       break;
     if (n != sizeof(input))
       return 101;
-    if (int e = zm_step())
+    int e = zm_step();
+    if (e && !(traceQueue && e == QUEUE && result.error == QUEUE))
       return e;
     fwrite(&result, sizeof(result), 1, stdout);
     if (result.frame)

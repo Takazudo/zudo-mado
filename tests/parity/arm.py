@@ -85,7 +85,10 @@ while data := source.read(1136):
         cpu.ctl_flush_tb()
     instructions = executed = 0
     if status := call("zm_step"):
-        sys.exit(status)
+        # Only a completed audio callback can report a recoverable QUEUE.
+        if ("--trace-queue" not in sys.argv or status != 15 or
+                struct.unpack("<I", cpu.mem_read(result + 612, 4))[0] != status):
+            sys.exit(status)
     counts.append(executed if crosscheck else instructions)
     if crosscheck and len(counts) == selected + 1:
         break

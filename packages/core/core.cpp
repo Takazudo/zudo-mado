@@ -283,19 +283,21 @@ Error enqueue(zm1_event e) {
   rt.events[rt.queued++] = e;
   return OK;
 }
-static bool inputs(const zm1_slice &s, int k) {
-  memset(rt.turn, 0, sizeof(rt.turn));
-  memset(rt.push, 0, sizeof(rt.push));
-  rt.received = 0;
-  rt.beat = false;
-  for (auto &voice : rt.voices)
-    voice.edge = 0;
+static void trackGates(const zm1_slice &s, int k) {
   for (int j = 0; j < 16; j++) {
     bool h = rt.high[j];
     int mv = s.mv[k][j];
     rt.high[j] = h ? mv > 1000 : mv >= 2000;
     rt.edges[j] = int(rt.high[j]) - int(h);
   }
+}
+static bool inputs() {
+  memset(rt.turn, 0, sizeof(rt.turn));
+  memset(rt.push, 0, sizeof(rt.push));
+  rt.received = 0;
+  rt.beat = false;
+  for (auto &voice : rt.voices)
+    voice.edge = 0;
   int n = 0;
   while (n < rt.queued && rt.events[n].sample == rt.now)
     n++;
@@ -360,7 +362,10 @@ Error audio(const zm1_slice &s, Block &b) {
   Error result = OK;
   for (int k = 0; k < 16; k++, rt.now++) {
     float dry[2] = {sample(s.stereo[k][0]), sample(s.stereo[k][1])}, wet[2]{};
-    if (result == OK && inputs(s, k)) {
+    // A failed slice suppresses generation, but gate hysteresis must
+    // observe every intervening sample before the next slice starts.
+    trackGates(s, k);
+    if (result == OK && inputs()) {
       for (auto &slot : rt.slots)
         if (slot.source.pcm) {
           if (slot.removing) {

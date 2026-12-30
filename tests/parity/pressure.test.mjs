@@ -315,3 +315,109 @@ test("packed real FFT matches direct DFT for mixed even/odd input", async () => 
     assert.ok(Math.abs(measured - band) <= 0.00002 * (1 + band));
   }
 });
+
+test("QUEUE tracks gate hysteresis while suppressing work through the failed slice", async () => {
+  const { graph, add, c, e } = rack();
+  // Swap wet channels so the transition back to dry is observable.
+  graph.nodes.find((n) => n.op === "out").inputs.reverse();
+  const [delay] = add("const", 0, [], 527);
+  let probe;
+  for (let i = 0; i < 16; i++)
+    probe = add("schedule", 0, [e, delay, c])[0].node;
+  const changes = Array.from({ length: 16 }, (_, i) => [
+    { at: i * 16, cv: { A: 3000 } },
+    { at: i * 16 + 1, cv: { A: 0 } },
+  ]).flat();
+  changes[0].stereo = [0.25, -0.5];
+  changes.push({ at: 256, cv: { A: 3000 } });
+  const bytes = await compile(graph);
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(bytes.length);
+  const module = new WebAssembly.Module(readFileSync(dir + "/core.wasm"));
+  const gate = (at, A) => ({ at, cv: { A } });
+  for (const [label, levels, due] of [
+    ["later slice", [gate(257, 0), gate(288, 2500)], 815],
+    ["held high", [], null],
+    ["next slice", [gate(257, 0), gate(272, 2500)], 799],
+    ["inside hysteresis", [gate(257, 1001), gate(272, 2500)], null],
+    [
+      "rearmed in dead band",
+      [gate(257, 1000), gate(258, 1500), gate(272, 2000)],
+      799,
+    ],
+    ["below attack", [gate(271, 1000), gate(272, 1999)], null],
+    ["last sample falls", [gate(271, 1000), gate(272, 2000)], 799],
+    ["discarded rise stays high", [gate(257, 0), gate(271, 2500)], null],
+  ]) {
+    const slices = 51;
+    const wire = encode({
+      samples: slices * 16,
+      probe,
+      changes: [...changes, ...levels],
+      controls: Array.from({ length: slices }, (_, i) => ({
+        at: i * 16,
+        skip: true,
+        route: i === 0 ? "engine" : undefined,
+      })),
+    });
+    const input = Buffer.concat([size, descriptor(graph.meta), bytes, wire]);
+    const wasm = await createEngine(module, bytes);
+    const outputs = [];
+    for (let i = 0; i < slices; i++) {
+      wasm.input.set(wire.subarray(i * 1136, (i + 1) * 1136));
+      assert.equal(wasm.step(), i === 16 ? errors.indexOf("QUEUE") : 0, label);
+      outputs.push(Buffer.from(wasm.output));
+    }
+    for (const arm of emulate ? [false, true] : [false]) {
+      const runner = spawnSync(
+        arm ? "python3" : dir + "/native",
+        [
+          ...(arm ? ["tests/parity/arm.py", dir + "/m7.elf"] : []),
+          "--trace-queue",
+        ],
+        { input },
+      );
+      assert.equal(runner.status, 0, runner.stderr.toString());
+      assert.equal(runner.stdout.length, 416 + slices * 632);
+      for (let i = 0; i < slices; i++) {
+        const block = runner.stdout.subarray(
+          416 + i * 632,
+          416 + (i + 1) * 632,
+        );
+        assert.ok(
+          block.equals(outputs[i]),
+          label + " " + (arm ? "M7" : "native") + " slice " + i,
+        );
+      }
+    }
+    const fired = outputs.flatMap((block, i) =>
+      block.readFloatLE(616) ? [i * 16 + 15] : [],
+    );
+    console.log("recovery", label, fired);
+    assert.deepEqual(fired, due === null ? [] : [due], label);
+    assert.equal(outputs[15].readFloatLE(0), -0.5, label);
+    // At most the rejected scheduling attempt is charged during the fault.
+    assert.ok(outputs[16].readUInt32LE(604) <= 1, label);
+    for (let i = 16; i < slices; i++) {
+      const block = outputs[i];
+      assert.equal(
+        block.readUInt32LE(612),
+        i === 16 ? errors.indexOf("QUEUE") : 0,
+        label,
+      );
+      for (let k = 0; k < 16; k++) {
+        assert.equal(block.readFloatLE(k * 8), 0.25, label);
+        assert.equal(block.readFloatLE(k * 8 + 4), -0.5, label);
+      }
+      assert.equal(block.readFloatLE(616), i * 16 + 15 === due ? 1 : 0, label);
+      if (i > 16)
+        assert.equal(
+          block.readUInt32LE(604),
+          due !== null && (i * 16 === due - 527 || i * 16 + 15 === due)
+            ? 16
+            : 0,
+          label,
+        );
+    }
+  }
+});
