@@ -35,6 +35,12 @@ Use `node tools/check.mjs KEY` with [the manifest](tools/suites.json). Each firs
 
 `node tools/check.mjs all` requires **all 26 writers** even during bootstrap. It will fail until they exist. `node tools/check.mjs site-partial` requires the I/D/L software scope including all packs and excludes only H, B, O, E and J. It is a partial gate only. No check here certifies hardware or enables a site.
 
+### H I/O contract only
+
+Run `node tools/check.mjs H-contract` from the root to verify the isolated I/O snapshot. This partial check requires six I/O cases from hardware/tool/io.test.mjs and twelve transport cases from tests/contracts/transport.test.mjs, each by name and origin. It provides no evidence of generator, viewer, board or physical validation. Both `H` and `all` still require hardware/check.mjs, implementation and tests outside the snapshot, and execution of all H test files. The 26 writer keys and site-partial scope stay unchanged.
+
+Land the F gate first. Introduce the eleven pinned H files together in a separate clean addition. The planner and runner check the base, HEAD, index and worktree against the paths and blob IDs in tools/verify-suite.mjs, with Git mode 100644. Pass the comparison commit as the second argument to matrix, present or H-contract, as in `node tools/check.mjs present "$BASE"`. Local runs default to the first parent for H. A later change can keep the exact snapshot while other owners run their own checks. Removing the full H entry cannot downgrade H to a partial check. Changes to the pins or expected case list require separate review by F.
+
 ### Owner check interface
 
 From the first owned directory, check.mjs imports every owned *.test.mjs. Each such module must register at least one passing node:test test and contain a direct assertion such as assert.equal or t.assert.ok. Use these files to exercise the actual source, including failure cases. Wrap external runners in a test, check their result and preserve the child output. Skipped, cancelled, todo, missing or unexecuted tests fail. A script that merely exits zero provides no evidence. The planner checks structure and ownership. The runner checks test events and build artifacts. Reviewers still verify that assertions cover the intended behavior.
