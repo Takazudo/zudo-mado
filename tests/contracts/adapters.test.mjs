@@ -280,3 +280,147 @@ test("direct program links select the adapter by pathname and isolate Launch byt
     );
   }
 });
+
+// Contract model only. The fixed entries below are synthetic, never release data.
+async function syntheticFactory(id = "001", version = "1.0.0") {
+  const body = await pack({ ...graph, meta: { ...graph.meta, id, version } });
+  const meta = Object.freeze({
+    id,
+    version,
+    bytes: body.length,
+    digest: (await digest(body)).toHex(),
+  });
+  return { meta, body };
+}
+
+async function offlineLaunch(
+  url,
+  catalog,
+  signal,
+  engine = "1.0.0",
+  caps = 255,
+) {
+  signal.throwIfAborted();
+  const [id] = url.searchParams.getAll("id");
+  const [version] = url.searchParams.getAll("v");
+  assert.deepEqual(url.searchParams.getAll("id"), [id], "URL identity");
+  assert.deepEqual(url.searchParams.getAll("v"), [version], "URL identity");
+  assert.match(id, /^(00[1-9]|010)$/, "offline scope");
+  const matches = catalog.filter(
+    ({ meta }) => meta.id === id && meta.version === version,
+  );
+  assert.equal(matches.length, 1, "catalog");
+  const [{ meta, body }] = matches;
+  assert(body instanceof Uint8Array, "missing bytes");
+  assert(body.length === meta.bytes && body.length <= 65536, "size");
+  const snapshot = new Uint8Array(body);
+  const hash = (await digest(snapshot)).toHex();
+  signal.throwIfAborted();
+  assert.equal(hash, meta.digest, "digest");
+  const decoded = await unpack(snapshot, engine, caps);
+  signal.throwIfAborted();
+  assert.equal(decoded.meta.id, id, "package identity");
+  assert.equal(decoded.meta.version, version, "package identity");
+  return { id, version, digest: hash, bytes: snapshot.slice() };
+}
+
+test("synthetic offline Launch pins both boundaries and isolates each navigation", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () =>
+    assert.fail("offline lookup attempted fetch"),
+  );
+  const catalog = await Promise.all(
+    ["001", "010"].map((id) => syntheticFactory(id)),
+  );
+  for (const { meta, body } of catalog) {
+    const url = new URL(
+      "https://example.test/studio?id=" + meta.id + "&v=" + meta.version,
+    );
+    const signal = new AbortController().signal;
+    const original = body.slice();
+    const pending = offlineLaunch(url, catalog, signal);
+    body.fill(0);
+    const first = await pending;
+    assert.deepEqual(first.bytes, original);
+    assert.equal(first.digest, meta.digest);
+    await assert.rejects(offlineLaunch(url, catalog, signal), /digest/);
+    body.set(original);
+    first.bytes.fill(0);
+    url.pathname = "/device";
+    const next = await offlineLaunch(url, catalog, signal);
+    assert.deepEqual(next.bytes, original);
+    assert.notEqual(next.bytes.buffer, body.buffer);
+    assert.deepEqual(
+      [next.id, next.version, next.digest],
+      [meta.id, meta.version, meta.digest],
+    );
+  }
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("synthetic offline Launch rejects ambiguous, missing, stale and incompatible input", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () =>
+    assert.fail("unexpected fallback"),
+  );
+  const entry = await syntheticFactory();
+  const { meta, body } = entry;
+  const url = new URL("https://example.test/device?id=001&v=1.0.0");
+  const controller = new AbortController();
+  const resolve = (catalog, target = url, ...args) =>
+    offlineLaunch(target, catalog, controller.signal, ...args);
+  for (const query of [
+    "id=001",
+    "v=1.0.0",
+    "id=001&v=1.0.0&v=1.0.0",
+    "id=001&id=001&v=1.0.0",
+    "id=001&v=1.0.1",
+    "id=001&v=1.0",
+  ]) {
+    await assert.rejects(
+      resolve([entry], new URL("?" + query, url)),
+      /URL identity|catalog/,
+    );
+  }
+  for (const id of ["011", "user/example/monitor"]) {
+    await assert.rejects(
+      resolve(
+        [await syntheticFactory(id)],
+        new URL("?id=" + id + "&v=1.0.0", url),
+      ),
+      /offline scope/,
+    );
+  }
+  await assert.rejects(resolve([]), /catalog/);
+  await assert.rejects(resolve([entry, entry]), /catalog/);
+  await assert.rejects(resolve([{ meta }]), /missing bytes/);
+  await assert.rejects(resolve([{ meta, body: body.slice(1) }]), /size/);
+  await assert.rejects(
+    resolve([{ meta: { ...meta, bytes: 65537 }, body: new Uint8Array(65537) }]),
+    /size/,
+  );
+  const altered = await pack({
+    ...graph,
+    meta: { ...graph.meta, id: meta.id, seed: 2 },
+  });
+  assert.equal(altered.length, body.length);
+  await assert.rejects(resolve([{ meta, body: altered }]), /digest/);
+  const corrupt = body.slice();
+  corrupt[corrupt.length - 1] ^= 1;
+  for (const [bytes, error] of [
+    [corrupt, /DIGEST/],
+    [(await syntheticFactory("002")).body, /package identity/],
+    [(await syntheticFactory("001", "1.0.1")).body, /package identity/],
+  ]) {
+    const pinned = {
+      ...meta,
+      bytes: bytes.length,
+      digest: (await digest(bytes)).toHex(),
+    };
+    await assert.rejects(resolve([{ meta: pinned, body: bytes }]), error);
+  }
+  await assert.rejects(resolve([entry], url, "2.0.0"), /VERSION/);
+  await assert.rejects(resolve([entry], url, "1.0.0", 0), /CAPABILITY/);
+  const pending = resolve([entry]);
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(network.mock.callCount(), 0);
+});
