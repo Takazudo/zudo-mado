@@ -1,0 +1,296 @@
+{
+  "version": 1,
+  "clocks": {
+    "xosc": 12000000,
+    "sys": 108000000,
+    "peri": 108000000,
+    "usb": 48000000,
+    "seedHse": 16000000,
+    "seedSpiKernel": 100000000,
+    "spiDiv": 4,
+    "spiWord": 16,
+    "spiMode": 0,
+    "csLeadNs": 100,
+    "csHoldNs": 100,
+    "exchangeBytes": 1024,
+    "frames": 16,
+    "sample": 48000,
+    "pairCycles": [
+      281,
+      281,
+      281,
+      282
+    ],
+    "adcDiv": 8,
+    "adcBits": 16,
+    "adcLines": 2,
+    "adcReadDelayNs": 700,
+    "adcFullResetUs": 2,
+    "adcStartMs": 16,
+    "hubDiv": 12,
+    "midi": 31250,
+    "uartDiv": 216
+  },
+  "dma": {
+    "ADC_RX": [
+      0,
+      "PIO0_RX0",
+      4
+    ],
+    "ADC_TX": [
+      1,
+      "PIO0_TX0",
+      0
+    ],
+    "PANEL_RGB": [
+      2,
+      "PIO1_TX0",
+      8
+    ],
+    "PANEL_ROW": [
+      3,
+      "PIO1_TX1",
+      9
+    ],
+    "BRIDGE_RX": [
+      4,
+      "SPI0_RX",
+      25
+    ],
+    "BRIDGE_TX": [
+      5,
+      "SPI0_TX",
+      24
+    ],
+    "STORE_RX": [
+      6,
+      "SPI1_RX",
+      27
+    ],
+    "STORE_TX": [
+      7,
+      "SPI1_TX",
+      26
+    ]
+  },
+  "lanes": [
+    {
+      "channel": "A",
+      "pair": 0,
+      "bank": "A",
+      "pin": 28,
+      "minus": 27,
+      "header": 1,
+      "contact": 1,
+      "returnPin": 2
+    },
+    {
+      "channel": "B",
+      "pair": 0,
+      "bank": "B",
+      "pin": 73,
+      "minus": 74,
+      "header": 1,
+      "contact": 3,
+      "returnPin": 4
+    },
+    {
+      "channel": "C",
+      "pair": 1,
+      "bank": "A",
+      "pin": 26,
+      "minus": 25,
+      "header": 1,
+      "contact": 5,
+      "returnPin": 6
+    },
+    {
+      "channel": "D",
+      "pair": 1,
+      "bank": "B",
+      "pin": 75,
+      "minus": 76,
+      "header": 1,
+      "contact": 7,
+      "returnPin": 8
+    },
+    {
+      "channel": "E",
+      "pair": 2,
+      "bank": "A",
+      "pin": 24,
+      "minus": 23,
+      "header": 2,
+      "contact": 1,
+      "returnPin": 2
+    },
+    {
+      "channel": "F",
+      "pair": 2,
+      "bank": "B",
+      "pin": 77,
+      "minus": 78,
+      "header": 2,
+      "contact": 3,
+      "returnPin": 4
+    },
+    {
+      "channel": "G",
+      "pair": 3,
+      "bank": "A",
+      "pin": 22,
+      "minus": 21,
+      "header": 2,
+      "contact": 5,
+      "returnPin": 6
+    },
+    {
+      "channel": "H",
+      "pair": 3,
+      "bank": "B",
+      "pin": 79,
+      "minus": 80,
+      "header": 2,
+      "contact": 7,
+      "returnPin": 8
+    },
+    {
+      "channel": "I",
+      "pair": 4,
+      "bank": "A",
+      "pin": 19,
+      "minus": 20,
+      "header": 3,
+      "contact": 1,
+      "returnPin": 2
+    },
+    {
+      "channel": "J",
+      "pair": 4,
+      "bank": "B",
+      "pin": 2,
+      "minus": 1,
+      "header": 3,
+      "contact": 3,
+      "returnPin": 4
+    },
+    {
+      "channel": "K",
+      "pair": 5,
+      "bank": "A",
+      "pin": 17,
+      "minus": 18,
+      "header": 3,
+      "contact": 5,
+      "returnPin": 6
+    },
+    {
+      "channel": "L",
+      "pair": 5,
+      "bank": "B",
+      "pin": 4,
+      "minus": 3,
+      "header": 3,
+      "contact": 7,
+      "returnPin": 8
+    },
+    {
+      "channel": "M",
+      "pair": 6,
+      "bank": "A",
+      "pin": 14,
+      "minus": 13,
+      "header": 4,
+      "contact": 1,
+      "returnPin": 2
+    },
+    {
+      "channel": "N",
+      "pair": 6,
+      "bank": "B",
+      "pin": 7,
+      "minus": 8,
+      "header": 4,
+      "contact": 3,
+      "returnPin": 4
+    },
+    {
+      "channel": "O",
+      "pair": 7,
+      "bank": "A",
+      "pin": 12,
+      "minus": 11,
+      "header": 4,
+      "contact": 5,
+      "returnPin": 6
+    },
+    {
+      "channel": "P",
+      "pair": 7,
+      "bank": "B",
+      "pin": 9,
+      "minus": 10,
+      "header": 4,
+      "contact": 7,
+      "returnPin": 8
+    }
+  ],
+  "openTerminals": {
+    "DATA_CC1": "JDATA.A5",
+    "DATA_CC2": "JDATA.B5",
+    "VBUS_HOST": "JHOST.1",
+    "MIDI_IN_5": "JMIDI_IN.2",
+    "MIDI_IN_4": "JMIDI_IN.5",
+    "MIDI_OUT_2": "JMIDI_OUT.1",
+    "MIDI_OUT_5": "JMIDI_OUT.2",
+    "MIDI_OUT_4": "JMIDI_OUT.5",
+    "OUT_L": "JOUT_L.3",
+    "OUT_R": "JOUT_R.3",
+    "DATA_VBUS_SENSE": "U1.26",
+    "RP_XIN": "U1.30",
+    "RP_XOUT": "U1.31",
+    "RP_SWCLK": "U1.33",
+    "RP_SWDIO": "U1.34",
+    "RP_RUN": "U1.35",
+    "MIDI_TX": "U1.40",
+    "MIDI_RX": "U1.42",
+    "LED_ENABLE": "U1.43",
+    "STORE_MISO": "U1.49",
+    "STORE_CS_N": "U1.52",
+    "STORE_SCK": "U1.53",
+    "STORE_MOSI": "U1.54",
+    "RP_ADC3V3": "U1.59",
+    "REG3V3": "U1.61",
+    "REG_SW": "U1.63",
+    "USB3V3": "U1.68",
+    "RP_QSPI_SD3": "U1.70",
+    "RP_QSPI_SCLK": "U1.71",
+    "RP_QSPI_SD0": "U1.72",
+    "RP_QSPI_SD2": "U1.73",
+    "RP_QSPI_SD1": "U1.74",
+    "RP_QSPI_SS": "U1.75",
+    "REFCAP": "U2.31",
+    "REFIO": "U2.33",
+    "REGCAPD": "U2.52",
+    "REGCAP": "U2.70",
+    "HOST_ENABLE": "U3.12",
+    "HOST_FAULT_N": "U3.13",
+    "RELAY_ACTIVE": "U3.14",
+    "HOST_VBUS_SENSE": "U3.15",
+    "AC_IN_L": "U3.16",
+    "AC_IN_R": "U3.17",
+    "DAC_L": "U3.18",
+    "DAC_R": "U3.19",
+    "SEED5V": "U3.39",
+    "PD_LDO_3V3": "U6.1",
+    "PD_ADCIN1": "U6.2",
+    "PD_ADCIN2": "U6.3",
+    "PD_LDO_1V5": "U6.4",
+    "PD_ADCIN3": "U6.5",
+    "PD_CAP_MIS": "U6.6",
+    "PD_ADCIN4": "U6.7",
+    "PD_FAULT_IN": "U6.18",
+    "PD_SINK_EN": "U6.19",
+    "PD_VIN_3V3": "U6.38"
+  }
+}

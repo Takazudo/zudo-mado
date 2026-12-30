@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { pack, json } from "./pack.mjs";
+import { pins } from "./pins.mjs";
 import { checkStock } from "./continuity.mjs";
 
 test("pinned packed consumer — synthetic controls only", () => {
@@ -74,6 +75,22 @@ test("pinned packed consumer — synthetic controls only", () => {
     "Invalid boundary testpoint",
   );
   const circuit = "circuits/divider.json";
+  // Project the real pin identities into the first unsupported schema boundary only.
+  for (const [ref, kind] of [
+    ["U2", "adc"],
+    ["P1", "connector"],
+    ["DA", "diode"],
+  ]) {
+    const terminals = pins
+      .filter((p) => p.refdes === ref)
+      .map((p) => ({ id: "p" + p.pin, number: p.pin, type: p.role }));
+    check(
+      circuit,
+      (d) => d.symbols.push({ id: "part", kind, pins: terminals }),
+      1,
+      "circuit.unsupported $.symbols[2].kind",
+    );
+  }
   for (const kind of ["adc", "connector", "diode"]) {
     check(
       circuit,
