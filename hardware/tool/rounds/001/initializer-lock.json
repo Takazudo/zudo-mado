@@ -1,0 +1,23 @@
+{
+  "name": "consumer",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "dependencies": {
+        "@takazudo/create-zudo-pcb-gen": "file:../takazudo-create-zudo-pcb-gen-0.0.0.tgz"
+      }
+    },
+    "node_modules/@takazudo/create-zudo-pcb-gen": {
+      "version": "0.0.0",
+      "resolved": "file:../takazudo-create-zudo-pcb-gen-0.0.0.tgz",
+      "integrity": "sha512-4wTUecuwG9B5/N1GzXVPqlqgNRceI6fq1ICqDEbqf3STJ4/u7C/gPsKXLQ/mujD8wHaYbkfC8Id2sPYWEHzJ3g==",
+      "bin": {
+        "create-zudo-pcb-gen": "create.mjs"
+      },
+      "engines": {
+        "node": ">=24.12 <25"
+      }
+    }
+  }
+}

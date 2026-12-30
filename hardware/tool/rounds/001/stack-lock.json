@@ -1,0 +1,37 @@
+{
+  "name": "stack",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "devDependencies": {
+        "@takazudo/zudo-pcb-gen": "file:../../takazudo-zudo-pcb-gen-0.0.0.tgz",
+        "@takazudo/zudo-pcb-viewer": "file:../../takazudo-zudo-pcb-viewer-0.0.0.tgz"
+      },
+      "engines": {
+        "node": ">=24.12 <25"
+      }
+    },
+    "node_modules/@takazudo/zudo-pcb-gen": {
+      "version": "0.0.0",
+      "resolved": "file:../../takazudo-zudo-pcb-gen-0.0.0.tgz",
+      "integrity": "sha512-tc1F4v+ZZr8BQFhUSvcv3brS0pTPSqUD4eNtGaz50kRMeYcDjY6cRF645CgpPjgtmyxqHvKEyfJhkbIpDThNyg==",
+      "dev": true,
+      "dependencies": {
+        "@takazudo/zudo-pcb-viewer": "0.0.0"
+      },
+      "bin": {
+        "zpg": "cli/main.mjs"
+      },
+      "engines": {
+        "node": ">=24.12 <25"
+      }
+    },
+    "node_modules/@takazudo/zudo-pcb-viewer": {
+      "version": "0.0.0",
+      "resolved": "file:../../takazudo-zudo-pcb-viewer-0.0.0.tgz",
+      "integrity": "sha512-P4w8uoL3FdHj4MxemMZL+8olF0NeHzo/A4kFqv6LN5mPS9RdPRKHfoQFuP53E8Hy1QA6CWNtAm7geVNWvrrZEw==",
+      "dev": true
+    }
+  }
+}
