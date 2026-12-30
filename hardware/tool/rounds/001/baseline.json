@@ -1,0 +1,16 @@
+{
+  "upstream": "ebe1589e4b70a541094a50bf2317a276ec2695fd",
+  "madoBase": "df1f571bc8331db0990654a2487c9bf272944d39",
+  "previousConsumer": null,
+  "node": "v24.22.3",
+  "npm": "11.9.0",
+  "issue": "https://github.com/Takazudo/zudo-pcb-gen/issues/56",
+  "archives": {
+    "takazudo-create-zudo-pcb-gen-0.0.0.tgz": "5fc80c6130afce0b4e94d7c5a7f324f10beedf4db2bfb326bafd3ed5c86da83f",
+    "takazudo-zudo-pcb-gen-0.0.0.tgz": "ed5aa98bc15e93bc3da9aa9e6c88493994f27ddf584d24e2152f4d5b65a456f0",
+    "takazudo-zudo-pcb-viewer-0.0.0.tgz": "e501b593cfd6617916c149dfc5075d2b2a1eff82bae341397bddaaa42f3f1021"
+  },
+  "manifest": "1666cf4af3c17eb107ae48a1b9c2bb3fa2a4ce88a0053f19961f6b0136e57b0e",
+  "assets": "10c1d95d6b145ee42d7beb8fcd6672c3fd68adb72d6a258430d3b4d842963a97",
+  "view": "85af84c7a7d3a1b6c83ab1ec370ca1890f808a14ddd2f685a30ff1b00f700564"
+}

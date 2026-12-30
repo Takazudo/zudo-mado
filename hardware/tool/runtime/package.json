@@ -1,0 +1,8 @@
+{
+  "name": "mado-hardware-runtime",
+  "private": true,
+  "dependencies": {
+    "node-linux-x64": "24.22.3",
+    "npm": "11.9.0"
+  }
+}
