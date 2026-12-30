@@ -1,0 +1,85 @@
+.mado {
+  & .wrap {
+    width: min(100% - 2rem, 68rem);
+    margin: auto;
+  }
+  & header {
+    border-bottom: 1px solid var(--line);
+    padding-block: 1rem;
+  }
+  & .brand {
+    font: 600 1.4rem var(--display);
+    letter-spacing: 0.11em;
+    text-decoration: none;
+  }
+  & .brand span {
+    width: 1.2em;
+    height: 1.2em;
+    background: radial-gradient(circle, var(--accent) 44%, transparent 46%) 0
+      0/25% 25%;
+  }
+  & header label {
+    order: 1;
+  }
+  & main {
+    padding-block: clamp(1.25rem, 4vw, 3rem);
+  }
+  & h1 {
+    font: 550 clamp(1.75rem, 3.4vw, 2.65rem)/1.35 var(--display);
+    letter-spacing: 0.04em;
+  }
+  & h2 {
+    font: 500 1.375rem/1.5 var(--display);
+  }
+  & small {
+    font: 500 0.8rem/1.5 var(--display);
+    letter-spacing: 0.13em;
+    color: var(--focus);
+  }
+  & .stage {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr;
+    align-items: center;
+    gap: clamp(1rem, 4vw, 3rem);
+  }
+  & canvas {
+    width: 100%;
+    display: block;
+    aspect-ratio: 2;
+    image-rendering: pixelated;
+  }
+  & .deck {
+    margin-top: 1.5rem;
+  }
+  & .account {
+    max-width: 30rem;
+    margin: auto;
+  }
+  & footer {
+    border-top: 1px solid var(--line);
+    padding-block: 1rem;
+  }
+  & footer span,
+  & #connection {
+    color: var(--muted);
+  }
+  & nav a[aria-current] {
+    color: var(--focus);
+    font-weight: 600;
+  }
+  @media (width<768px) {
+    & header label {
+      order: 0;
+    }
+    & header nav {
+      width: 100%;
+      justify-content: space-between;
+    }
+    & .stage {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & header {
+      padding-block: 0.5rem;
+    }
+  }
+}
