@@ -1,0 +1,1 @@
+[{"action":"左の波形","input":"A"},{"action":"右の波形","input":"B"},{"action":"ドライブ加算、1 V ごとに 2 倍分","input":"K"},{"action":"折り返しの深さ（押すと補正を解除）","input":"I"},{"action":"出力の大きさ（押すと補正を解除）","input":"II"}]
