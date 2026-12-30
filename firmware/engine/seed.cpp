@@ -2,7 +2,7 @@
 #include "daisy_seed.h"
 #include "hid/usb_host.h"
 #include "sys/fatfs.h"
-#include "transfer.hpp"
+#include "bridge.hpp"
 #include "usbh_msc.h"
 using namespace daisy;
 using namespace engine;
@@ -55,6 +55,8 @@ void storage() {
     detach(nullptr);
     return;
   }
+  if (transfer.phase == Transfer::Trial)
+    return;
   host.Process();
   if (!host.GetReady() || !host.IsActiveClass(USBH_MSC_CLASS))
     return;
@@ -73,39 +75,40 @@ void storage() {
     samples.service(disk, dsp.program->slots, dsp.program->metadata[6]);
 }
 
-Queue incoming, outgoing;
 Packet DMA_BUFFER_MEM_SECTION rx, tx;
-uint32_t sequence = 0, wireEpoch = 0;
-std::atomic<unsigned> overflow{0};
-void arm();
-void complete(void *, SpiHandle::Result status) {
-  if (status != SpiHandle::Result::OK) {
-    overflow.store(1);
-    return;
+void complete(void *, SpiHandle::Result status);
+struct SeedBus : Bus {
+  bool init() override {
+    auto pin = DaisySeed::GetPin;
+    using C = SpiHandle::Config;
+    C cfg;
+    cfg.periph = C::Peripheral::SPI_1;
+    cfg.mode = C::Mode::SLAVE;
+    cfg.direction = C::Direction::TWO_LINES;
+    cfg.nss = C::NSS::HARD_INPUT;
+    cfg.pin_config = {pin(MADO_SEED_D_BRIDGE_SCK), pin(MADO_SEED_D_BRIDGE_MISO),
+                      pin(MADO_SEED_D_BRIDGE_MOSI), pin(MADO_SEED_D_BRIDGE_CS_N)};
+    return spi.Init(cfg) == SpiHandle::Result::OK;
   }
-  if (!incoming.push(rx))
-    overflow.store(1);
-  arm();
-}
-void arm() {
-  if (!outgoing.pop(tx))
-    tx.start(9, sequence, wireEpoch);
-  else
-    wireEpoch = tx.get(16);
-  tx.put(4, sequence++);
-  tx.seal();
-  if (spi.DmaTransmitAndReceive(tx.b, rx.b, sizeof rx.b, nullptr, complete,
-                                nullptr) != SpiHandle::Result::OK)
-    overflow.store(1);
+  bool start(Packet &send, Packet &receive) override {
+    return spi.DmaTransmitAndReceive(send.b, receive.b, sizeof receive.b,
+                                     nullptr, complete, nullptr) ==
+           SpiHandle::Result::OK;
+  }
+  void relay(bool active) override { relayPin.Write(active); }
+} bus;
+Bridge bridge(bus, endpoint, rx, tx);
+void complete(void *, SpiHandle::Result status) {
+  bridge.complete(status == SpiHandle::Result::OK);
 }
 void callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out,
               size_t count) {
   auto start = DWT->CYCCNT;
+  transfer.watchdog(HAL_GetTick());
   for (unsigned ch = 0; ch < 2; ch++)
     memset(out[ch], 0, count * sizeof(float));
   if (count != MADO_BLOCK) {
-    overflow.store(1);
-    relayPin.Write(false);
+    bridge.fault();
     return;
   }
   for (unsigned base = 0; base < count; base += 16) {
@@ -113,16 +116,7 @@ void callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out,
     for (unsigned i = 0; i < 16; i++)
       for (unsigned ch = 0; ch < 2; ch++)
         input[i][ch] = in[ch][base + i];
-    Packet request, response;
-    bool send = endpoint.slice(incoming.pop(request) ? &request : nullptr,
-                               response, input, output);
-    if (overflow.exchange(0) || (send && !outgoing.push(response))) {
-      ++dsp.stats.overruns;
-      endpoint.abort();
-      relayPin.Write(false);
-      return;
-    }
-    relayPin.Write(endpoint.active());
+    bridge.slice(input, output, dsp.stats);
     for (unsigned i = 0; i < 16; i++)
       for (unsigned ch = 0; ch < 2; ch++)
         out[ch][base + i] = output[i][ch];
@@ -156,20 +150,10 @@ bool prepare() {
          uintptr_t(__runtime_end) - uintptr_t(__runtime_begin));
   if (!dsp.boot(markerImage))
     return false;
-  using C = SpiHandle::Config;
-  C cfg;
-  cfg.periph = C::Peripheral::SPI_1;
-  cfg.mode = C::Mode::SLAVE;
-  cfg.direction = C::Direction::TWO_LINES;
-  cfg.nss = C::NSS::HARD_INPUT;
-  cfg.pin_config = {pin(MADO_SEED_D_BRIDGE_SCK), pin(MADO_SEED_D_BRIDGE_MISO),
-                    pin(MADO_SEED_D_BRIDGE_MOSI), pin(MADO_SEED_D_BRIDGE_CS_N)};
-  if (spi.Init(cfg) != SpiHandle::Result::OK)
-    return false;
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
   DWT->CYCCNT = 0;
   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-  arm();
+  bridge.start();
   return seedBoard.audio_handle.Start(callback) == AudioHandle::Result::OK;
 }
 } // namespace
@@ -192,7 +176,7 @@ int main() {
     mado_vbus(0);
   }
   for (;;) {
-    endpoint.service(HAL_GetTick());
+    bridge.service(HAL_GetTick());
     storage();
   }
 }

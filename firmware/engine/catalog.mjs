@@ -1,3 +1,4 @@
+import { crc } from "../../packages/contract/wire.mjs";
 import { compile, inspect, descriptor } from "../../sdk/index.mjs";
 import { writeFileSync } from "node:fs";
 import monitor from "../../contracts/example.json" with { type: "json" };
@@ -66,7 +67,12 @@ export async function generate(dir) {
       [meta.id, meta.version, digest].map((s) => JSON.stringify(s)).join(",") +
       ",{" +
       meta.slots.map((s) => JSON.stringify(s.name)).join(",") +
-      "}};\n";
+      "}," +
+      (name === "marker") +
+      "," +
+      crc(file) +
+      "u" +
+      "};\n";
   }
   writeFileSync(dir + "/catalog.hpp", code + "}\n");
   return entries;

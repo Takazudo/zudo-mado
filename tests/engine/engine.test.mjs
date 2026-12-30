@@ -14,12 +14,12 @@ const seed = process.env.LIBDAISY_DIR;
 const include = "firmware/engine";
 const sdk = dir + "/lib";
 const file = dir + "/fixtures";
-let marker;
+let monitor, marker, trial;
 
 test("SDK catalog and native K run SPI audio, independent rendering, MIDI and interrupted WAV prefetch", async () => {
   assert.match(dir, /^\//);
   run("node", "sdk/generate.mjs", dir);
-  [, marker] = await generate(dir);
+  [monitor, marker] = await generate(dir);
   const sources = ["core", "control", "visual", "dsp", "midi"].map(
     (n) => "packages/core/" + n + ".cpp",
   );
@@ -45,6 +45,14 @@ test("SDK catalog and native K run SPI audio, independent rendering, MIDI and in
   block.write(end, 1020, "hex");
   writeFileSync(file, Buffer.concat([Buffer.from(spi.sensor, "hex"), block]));
   run(exe, file);
+});
+
+test("Consent uses timestamp and ordinal, repeated sensors preserve pending notes", () => {
+  assert.match(execFileSync(exe, ["consent"], { encoding: "utf8" }), /Consent OK/);
+});
+
+test("Interrupt and DMA recovery preserve the delayed HELLO at 16 and 32 frames", () => {
+  assert.match(execFileSync(exe, ["dma"], { encoding: "utf8" }), /DMA recovery OK/);
 });
 
 test("F inner frames survive replay, bad offsets, a split image, trial and a lost commit", () => {
@@ -90,6 +98,7 @@ test("F inner frames survive replay, bad offsets, a split image, trial and a los
   add(4, marker.file.slice(400), 400);
   add(5);
   add(6, identity);
+  trial = requests.slice();
   add(14);
   add(7, identity);
   add(13);
@@ -134,6 +143,43 @@ test("F inner frames survive replay, bad offsets, a split image, trial and a los
     JSON.parse(Buffer.from(failure.payload).toString()).code,
     "DIGEST",
   );
+});
+
+test("Delayed storage cannot extend the trial, RESTORE checks the prior resident before THRU reconnect", () => {
+  const restore = { boardId: "testboard", slot: 0, digest: monitor.digest };
+  const frames = [
+    [1],
+    [12, { ...restore, boardId: "other" }],
+    [12, { ...restore, slot: 1 }],
+    [12, { ...restore, digest: marker.digest }],
+    [12, restore],
+  ].map(([type, payload], seq) =>
+    spiControl({
+      type: 7,
+      seq: seq + 1,
+      epoch: 8,
+      packet: {
+        type, seq, offset: 0,
+        payload: payload ? Buffer.from(canonical(payload)) : new Uint8Array(),
+      },
+    }),
+  );
+  const result = execFileSync(exe, ["delayed"], {
+    input: Buffer.concat([...trial, ...frames]),
+  });
+  const replies = frames.map((_, i) => {
+    const start = (trial.length + i) * 1024;
+    const response = readSpiControl(result.subarray(start, start + 1024));
+    assert.equal(response.epoch, 8);
+    assert.equal(response.packet.seq, i);
+    return response.packet;
+  });
+  assert.deepEqual(replies.map((x) => x.type), [15, 16, 16, 16, 15]);
+  assert.deepEqual(
+    replies.slice(1, 4).map((x) => JSON.parse(Buffer.from(x.payload).toString()).code),
+    ["BOARD", "STALE", "STALE"],
+  );
+  assert.equal(replies.at(-1).offset, 0);
 });
 
 test("Seed3 links fresh QSPI images for 16 and 32 frames with read-only MSC, K and SDRAM", () => {

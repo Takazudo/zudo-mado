@@ -17,11 +17,13 @@ public:
     Recovery
   };
   Transfer(Engine &e, const Catalog &candidate) : audio(e), image(candidate) {}
-  Phase phase = Idle;
+  std::atomic<Phase> phase{Idle};
+  static_assert(std::atomic<Phase>::is_always_lock_free);
   uint32_t generation = 0, offset = 0;
   bool committed(uint32_t jointGeneration, bool healthy);
   void disconnect(bool power = false);
   void watchdog(uint32_t ms);
+  void codecTick();
   bool exchange(const Packet &request, Packet &reply, uint32_t ms);
 
 private:
@@ -30,12 +32,15 @@ private:
   const Catalog *previous = nullptr;
   uint8_t bank[65536]{};
   char transfer[33]{};
-  unsigned slot = 0;
+  unsigned slot = 0, activeSlot = 0;
+  Phase cachedPhase = Idle;
+  unsigned elapsedSlices = 0;
   uint32_t started = 0, next = 0;
   bool connected = false, lastValid = false;
   Packet last{}, cached{};
   const char *execute(const Packet &, char *json, uint32_t);
   void rollback();
+  void expire();
 };
 } // namespace engine
 
@@ -44,6 +49,8 @@ class Endpoint {
 public:
   Endpoint(Engine &e, Transfer &t) : audio(e), transfer(t) {}
   void service(uint32_t ms);
+  void resetLink();
+  void mutedTick() { transfer.codecTick(); }
   bool active() const {
     return state.load() == Live && !control && audio.relay;
   }
@@ -62,7 +69,8 @@ private:
   Packet command{}, response{};
   enum { Live, Waiting, Complete };
   std::atomic<unsigned> state{Live};
-  bool control = false;
+  bool control = false, needsHello = false;
+  Packet lastPoll{};
   uint32_t expectedPoll = 0, pollSession = 0;
   unsigned deferred = 0;
 };

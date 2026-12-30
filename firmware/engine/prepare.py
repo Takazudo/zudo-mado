@@ -38,6 +38,9 @@ edit("src/usbh/usbh_conf.c", r"/\* USER CODE BEGIN DRIVE_LOW_CHARGE_FOR_HS \*/",
 edit("src/util/usbh_diskio.c", r"#define ENABLE_USB_DMA_CACHE_MAINTENANCE 1", "#define ENABLE_USB_DMA_CACHE_MAINTENANCE 0")
 edit("src/usbh/usbh_conf.c", r"Init.dma_enable + = ENABLE;", "Init.dma_enable = DISABLE;")
 edit("src/usbh/usbh_conf.c", r"OTG_HS_IRQn, 0, 0", "OTG_HS_IRQn, 6, 0")
+# Let the bounded bridge policy handle HAL init and DMA stream errors.
+edit("src/per/spi.cpp", r"Error_Handler\(\);\s+return SpiHandle::Result::ERR;",
+     "return SpiHandle::Result::ERR;", 3)
 edit("src/per/spi.cpp", r"GPIO_SPEED_FREQ_LOW", "GPIO_SPEED_FREQ_VERY_HIGH")
 edit("src/per/spi.cpp", r"while\(HAL_SPI_GetState\(&hspi_\) != HAL_SPI_STATE_READY\) \{\};",
      "if(HAL_SPI_GetState(&hspi_) != HAL_SPI_STATE_READY) return SpiHandle::Result::ERR;", 3)

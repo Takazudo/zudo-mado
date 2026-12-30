@@ -13,6 +13,18 @@ struct Table {
   }
 };
 constexpr Table lookup{};
+// The marker's sole MIDI sink echoes raw input. K enables a whole block at
+// once, so reject invalid suppressed events and admit only consented ordinals.
+bool validMidi(const zm1_event &e) {
+  if (e.channel >= 16 || e.type > ZM_PROGRAM)
+    return false;
+  if (e.type >= ZM_TICK && e.type <= ZM_PANIC)
+    return !e.channel && !e.a && !e.b;
+  if (e.type == ZM_BEND)
+    return e.a >= -8192 && e.a <= 8191 && !e.b;
+  return e.a >= 0 && e.a <= 127 && e.b >= 0 && e.b <= 127 &&
+         (!e.b || (e.type != ZM_PRESSURE && e.type != ZM_PROGRAM));
+}
 bool zero(const uint8_t *b, unsigned n) {
   while (n--)
     if (*b++)
@@ -53,7 +65,7 @@ void Engine::silence() {
   mode = mado::Thru;
   gain = 0;
   relay = false;
-  confirm = midiConfirm = false;
+  midiEnabled = confirm = midiConfirm = false;
   mado::panic();
 }
 void Engine::fault() {
@@ -80,7 +92,8 @@ bool Engine::choose(mado::Route requested, float mix, bool local, bool midi) {
   if (!linked || !program || (!local && requested != mado::Thru) ||
       mado::route(requested, mix) != mado::OK)
     return false;
-  mado::midiEnable(local && midi && requested != mado::Thru);
+  midiEnabled = local && midi && requested != mado::Thru;
+  mado::midiEnable(midiEnabled);
   mode = requested;
   return true;
 }
@@ -153,15 +166,22 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
     auto seq = p.get(4), e = p.get(16);
     auto kind = p.b[3];
     if (known && session == e && seq == expected - 1) {
+      if (memcmp(&lastRx, rx, sizeof lastRx))
+        return nack(reply, 2);
       ++stats.duplicates;
       if (linked && kind == 2) {
-        tick(nullptr, reply, in, out);
-        return;
+        // Advance the codec and consume pending work once, without replaying
+        // edges or fabricating a falling edge from an empty observation.
+        auto &mv = pending[2].slice.mv;
+        for (auto &sample : mv)
+          memcpy(sample, pending[1].slice.mv[15], sizeof sample);
+        return advance(reply, in, out);
       }
       reply.start(9, tx++, session);
       reply.seal();
       return;
     }
+    lastRx = p;
     if (kind == 1) {
       if ((known && session == e) || !program || p.get<uint64_t>(8) ||
           p.get<uint16_t>(20) != 1 || !zero(p.b + 22, 8) ||
@@ -232,12 +252,22 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
       ahead.events[j] = event;
     }
   }
+  advance(reply, in, out);
+}
+void Engine::advance(Packet &reply, const float in[16][2], float out[16][2]) {
+  const auto now = mado::epoch();
   auto &input = pending[0];
   input.slice.first = now;
   memcpy(input.slice.stereo, in, 128);
   bool panic = false;
   for (unsigned j = 0; j < input.count; ++j) {
     auto event = input.events[j];
+    if (program->rawMidiSend && !midiEnabled && event.type >= ZM_ON &&
+        event.type != ZM_PANIC && event.type != ZM_STOP) {
+      if (!validMidi(event))
+        return nack(reply, 4);
+      continue;
+    }
     if (mado::enqueue(event) != mado::OK)
       return nack(reply, 4);
     if (event.type == ZM_PANIC || event.type == ZM_STOP)
@@ -247,8 +277,10 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
     if (event.channel == 0 && (event.type == ZM_DOWN || event.type == ZM_UP))
       confirm = event.type == ZM_DOWN;
     if (!panic && midiConfirm && event.channel == 0 && event.type == ZM_DOWN) {
-      if (mode != mado::Thru)
+      if (mode != mado::Thru) {
+        midiEnabled = true;
         mado::midiEnable(true);
+      }
       confirm = midiConfirm = false;
     } else if (!panic && confirm && event.channel == 1 &&
                event.type == ZM_DOWN) {
@@ -275,7 +307,7 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
     mode = mado::Thru;
     gain = 0;
     relay = false;
-    confirm = midiConfirm = false;
+    midiEnabled = confirm = midiConfirm = false;
   }
   if (mode != mado::Thru && !relay)
     relay = true;

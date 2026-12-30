@@ -99,6 +99,49 @@ struct Rig {
     }
   }
 };
+#include "dma.hpp"
+
+void consentAndDuplicates(bool duplicate) {
+  Rig a;
+  a.hello(markerImage);
+  assert(a.e.choose(mado::Engine, 1, true, false));
+  a.sensor();
+  a.p.b[22] = 5;
+  a.p.put(544, zm1_event{32, ZM_ON, 4, 63, 92, 0});
+  a.p.put(560, zm1_event{40, ZM_DOWN, 1, 0, 0, 1});
+  a.p.put(576, zm1_event{41, ZM_ON, 4, 65, 92, 2});
+  a.p.put(592, zm1_event{41, ZM_DOWN, 0, 0, 0, 3});
+  a.p.put(608, zm1_event{42, ZM_ON, 4, 64, 92, 4});
+  a.tick();
+  if (duplicate)
+    a.tick();
+  else
+    a.steps(1);
+  assert(a.e.stats.duplicates == unsigned(duplicate) && !a.e.stats.missing &&
+         a.e.relay);
+  a.steps(1);
+  auto event = a.r.get<zm1_event>(544);
+  assert(a.r.b[22] == 1 && event.type == ZM_ON && event.a == 64 &&
+         event.sample == 42);
+  for (unsigned i = 0; i < 10; ++i) {
+    a.steps(1);
+    assert(!a.r.b[22] && a.e.relay);
+  }
+  a.sensor();
+  a.p.b[22] = 1;
+  auto release = a.p.get<uint64_t>(8);
+  a.p.put(544, zm1_event{release, ZM_OFF, 4, 64, 0, 0});
+  a.tick();
+  a.steps(2);
+  event = a.r.get<zm1_event>(544);
+  assert(a.r.b[22] == 1 && event.type == ZM_OFF && event.a == 64 &&
+         event.sample == release);
+  a.sensor();
+  a.p.put(4, a.seq + 1);
+  a.p.seal();
+  a.e.tick(&a.p, a.r, a.in, a.out);
+  assert(a.r.b[3] == 6 && a.r.b[32] == 2 && !a.e.linked);
+}
 void audio() {
   Rig a;
   a.hello();
@@ -307,25 +350,95 @@ void contention() {
   a.steps(2);
   assert(!a.e.relay && a.out[15][0] == 0);
 }
+void delayedStorage(Rig &a) {
+  // The ACTIVATE reply already consumed one codec slice.
+  assert(a.t.phase == Transfer::Trial);
+  a.t.disconnect();
+  auto seq = a.p.get(4) + 3;
+  for (unsigned n = 2; n <= 15100; ++n) {
+    Packet poll;
+    poll.start(9, seq++, 7);
+    poll.seal();
+    assert(!a.endpoint.slice(&poll, a.r, a.in, a.out));
+    assert(!a.e.relay && !a.out[0][0] && !a.out[15][1]);
+    if (n < 15000)
+      assert(a.t.phase == Transfer::Trial);
+    else
+      assert(a.t.phase == Transfer::Rollback && a.e.program == &monitorImage);
+  }
+  assert(!a.t.committed(1, true));
+  auto hello = [&](unsigned epoch) {
+    a.p.start(1, 0, epoch);
+    a.p.b[34] = 1;
+    a.p.seal();
+    assert(!a.endpoint.slice(&a.p, a.r, a.in, a.out));
+    a.endpoint.service(5040);
+    assert(a.endpoint.slice(nullptr, a.r, a.in, a.out));
+    assert(a.r.b[3] == 1 && a.r.get(16) == epoch && !a.e.relay);
+  };
+  hello(8);
+  assert(!a.e.linked);
+  for (unsigned i = 0; i < 5; ++i) {
+    assert(fread(&a.p, 1024, 1, stdin) == 1);
+    assert(!a.endpoint.slice(&a.p, a.r, a.in, a.out));
+    a.endpoint.service(5040);
+    assert(a.endpoint.slice(nullptr, a.r, a.in, a.out));
+    assert(fwrite(&a.r, 1024, 1, stdout) == 1);
+    assert(!a.e.relay && !a.e.linked);
+    assert(a.t.phase == (i < 4 ? Transfer::Rollback : Transfer::Idle));
+  }
+  assert(!a.t.offset && a.t.generation == 1 && a.e.program == &monitorImage);
+  hello(9);
+  assert(a.e.linked && !a.e.relay);
+  a.sensor();
+  a.p.put(4, 1u);
+  a.p.put(16, 9u);
+  a.p.seal();
+  assert(a.endpoint.slice(&a.p, a.r, a.in, a.out));
+  assert(a.r.b[3] == 3 && a.r.b[20] == 1 && !a.e.relay);
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
-  if (!strcmp(argv[1], "transfer") || !strcmp(argv[1], "commit") ||
+  if (!strcmp(argv[1], "dma")) {
+    dmaRecovery(16);
+    dmaRecovery(32);
+    puts("DMA recovery OK");
+    return 0;
+  }
+  if (!strcmp(argv[1], "consent")) {
+    consentAndDuplicates(false);
+    consentAndDuplicates(true);
+    puts("Consent OK");
+    return 0;
+  }
+  bool delayed = !strcmp(argv[1], "delayed");
+  if (delayed || !strcmp(argv[1], "transfer") || !strcmp(argv[1], "commit") ||
       !strcmp(argv[1], "corrupt")) {
     Rig a;
     a.hello();
     while (fread(&a.p, 1024, 1, stdin) == 1) {
       assert(!a.endpoint.slice(&a.p, a.r, a.in, a.out));
       assert(!a.e.relay);
+      const auto duplicates = a.e.stats.duplicates;
+      assert(!a.endpoint.slice(&a.p, a.r, a.in, a.out));
       Packet poll;
       poll.start(9, a.p.get(4) + 1, 7);
       poll.seal();
       assert(!a.endpoint.slice(&poll, a.r, a.in, a.out));
+      assert(!a.endpoint.slice(&poll, a.r, a.in, a.out));
+      assert(a.e.stats.duplicates == duplicates + 2);
       a.endpoint.service(2);
       poll.start(9, a.p.get(4) + 2, 7);
       poll.seal();
       assert(a.endpoint.slice(&poll, a.r, a.in, a.out));
       assert(fwrite(&a.r, 1024, 1, stdout) == 1);
+      if (delayed && a.p.b[35] == 6) {
+        delayedStorage(a);
+        return 0;
+      }
     }
+    assert(!delayed);
     if (!strcmp(argv[1], "corrupt")) {
       assert(a.t.phase == Transfer::Rollback && a.e.program == &monitorImage &&
              !a.e.relay);
@@ -354,4 +467,5 @@ int main(int argc, char **argv) {
   waves();
   puts("Host engine, F vectors, MIDI release, wave bounds, slow media, hotplug "
        "OK");
+  return 0;
 }

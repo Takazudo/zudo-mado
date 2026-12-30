@@ -52,7 +52,7 @@ struct Cursor {
 } // namespace
 void Transfer::rollback() {
   audio.unload();
-  if (previous && previous->load() == mado::OK) {
+  if (previous && previous->intact() && previous->load() == mado::OK) {
     audio.program = previous;
     phase = Rollback;
   } else
@@ -68,23 +68,39 @@ void Transfer::disconnect(bool power) {
   if (power && (phase == VerifiedPaused || phase == Trial))
     rollback();
 }
+// The prior resident is already parked in K, muted. Expiry must be safe
+// inside the codec interrupt even if MSC has suspended foreground work.
+void Transfer::expire() {
+  Phase expected = Trial;
+  phase.compare_exchange_strong(expected, Rollback);
+}
+void Transfer::codecTick() {
+  if (phase == Trial && ++elapsedSlices >= 5 * ZM1_RATE / ZM1_QUANTUM)
+    expire();
+}
 void Transfer::watchdog(uint32_t ms) {
-  if (phase == Trial && ms - started >= 5000) {
-    rollback();
-    lastValid = false;
-  }
+  if (phase == Trial && ms - started >= 5000)
+    expire();
 }
 bool Transfer::committed(uint32_t jointGeneration, bool healthy) {
   if (phase != Trial || !healthy || jointGeneration != generation + 1)
     return false;
+  Phase expected = Trial;
+  if (!phase.compare_exchange_strong(expected, Idle))
+    return false;
   lastValid = false;
+  if (!image.intact() || !audio.boot(image)) {
+    rollback();
+    return false;
+  }
+  activeSlot = slot;
   generation = jointGeneration;
-  phase = Idle;
   offset = 0;
   return true;
 }
 const char *Transfer::execute(const Packet &p, char *json, uint32_t ms) {
   auto type = p.b[35];
+  const auto current = phase.load();
   auto start = p.get(40);
   unsigned n = p.get<uint16_t>(44);
   Cursor c{p.b + 48, n};
@@ -94,11 +110,11 @@ const char *Transfer::execute(const Packet &p, char *json, uint32_t ms) {
     if (n)
       return "FORMAT";
     connected = true;
-    const char *state = phase == Paused           ? "paused"
-                        : phase == VerifiedPaused ? "verifiedPaused"
-                        : phase == Staging        ? "staging"
-                        : phase == Verified       ? "verified"
-                        : phase == Trial          ? "trial"
+    const char *state = current == Paused           ? "paused"
+                        : current == VerifiedPaused ? "verifiedPaused"
+                        : current == Staging        ? "staging"
+                        : current == Verified       ? "verified"
+                        : current == Trial          ? "trial"
                                                   : nullptr;
     char pending[512]{};
     if (state)
@@ -124,8 +140,8 @@ const char *Transfer::execute(const Packet &p, char *json, uint32_t ms) {
     snprintf(
         json, 969,
         "{\"generation\":%lu,\"seedHealthy\":%s,\"seedVersion\":\"1.0.0\"}",
-        (unsigned long)(generation + (phase == Trial)),
-        phase == Trial || phase == Idle ? "true" : "false");
+        (unsigned long)(generation + (current == Trial)),
+        current == Trial || current == Idle ? "true" : "false");
     return nullptr;
   }
   if (type == 4) {
@@ -149,10 +165,28 @@ const char *Transfer::execute(const Packet &p, char *json, uint32_t ms) {
     phase = Verified;
     return nullptr;
   }
-  if (type != 3 && type != 6 && type != 7 && type != 8)
+  if (type != 3 && type != 6 && type != 7 && type != 8 && type != 12)
     return "STATE";
   if (!c.take("{\"boardId\":\"testboard\","))
     return "BOARD";
+  if (type == 12) {
+    if (phase != Rollback || !previous || generation == UINT32_MAX)
+      return "STATE";
+    unsigned selected;
+    if (!c.take("\"digest\":\"") || !c.take(previous->digest) ||
+        !c.take("\",\"slot\":") || !c.number(selected) || selected != activeSlot ||
+        !c.take("}") || c.left)
+      return "STALE";
+    if (!previous->intact() || !audio.boot(*previous)) {
+      audio.unload();
+      phase = Recovery;
+      return "DIGEST";
+    }
+    ++generation;
+    offset = 0;
+    phase = Idle;
+    return nullptr;
+  }
   char id[33];
   if (type == 3 || type == 8) {
     unsigned g, length, destination;
@@ -210,6 +244,14 @@ const char *Transfer::execute(const Packet &p, char *json, uint32_t ms) {
     rollback();
     return "STATE";
   }
+  // No uncommitted graph runs during the joint-marker wait. Keep both
+  // verified descriptors and load the candidate again only on joint commit.
+  if (!previous || !previous->intact() || !audio.boot(*previous)) {
+    audio.unload();
+    phase = Recovery;
+    return "DIGEST";
+  }
+  elapsedSlices = 0;
   started = ms;
   phase = Trial;
   return nullptr;
@@ -232,7 +274,8 @@ bool Transfer::exchange(const Packet &p, Packet &r, uint32_t ms) {
   r.start(8, audio.tx++, audio.session);
   char json[969]{};
   const char *error = nullptr;
-  if (lastValid && seq == next - 1 && memcmp(last.b + 32, p.b + 32, 988) == 0) {
+  if (lastValid && cachedPhase == phase && seq == next - 1 &&
+      memcmp(last.b + 32, p.b + 32, 988) == 0) {
     memcpy(r.b + 32, cached.b + 32, 988);
     r.seal();
     return true;
@@ -257,6 +300,7 @@ bool Transfer::exchange(const Packet &p, Packet &r, uint32_t ms) {
   if (consume) {
     next = seq + 1;
     last = p;
+    cachedPhase = phase;
     cached = r;
     lastValid = true;
   }
@@ -267,7 +311,15 @@ bool Transfer::exchange(const Packet &p, Packet &r, uint32_t ms) {
 namespace engine {
 // Firmware and the host emulator use the same stopped-mode handoff.
 // Only the foreground may reset K or inspect an inactive image.
+void Endpoint::resetLink() {
+  transfer.disconnect();
+  state.store(Live);
+  needsHello = control = true;
+  deferred = 0;
+  expectedPoll = pollSession = 0;
+}
 void Endpoint::service(uint32_t ms) {
+  transfer.watchdog(ms);
   if (state.load() == Waiting) {
     if (command.b[3] == 1) {
       transfer.disconnect();
@@ -283,14 +335,13 @@ void Endpoint::service(uint32_t ms) {
     }
     state.store(Complete);
   } else if (state.load() == Live) {
-    if (control)
-      transfer.watchdog(ms);
-    else
+    if (!control)
       audio.background();
   }
 }
 bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
                      float out[16][2]) {
+  transfer.codecTick();
   memset(out, 0, 128);
   const unsigned current = state.load();
   if (current != Live) {
@@ -302,23 +353,36 @@ bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
         deferred = 1;
       else if (p->get(16) != pollSession)
         deferred = 3;
+      else if (!memcmp(p, &command, sizeof command) ||
+               (p->get(4) == expectedPoll - 1 &&
+                !memcmp(p, &lastPoll, sizeof lastPoll)))
+        ++audio.stats.duplicates;
       else if (p->get(4) != expectedPoll)
         deferred = 2;
       else if (memcmp(p->b, poll.b, sizeof poll.b))
         deferred = 5;
-      else
+      else {
+        lastPoll = *p;
         ++expectedPoll;
+      }
     }
     if (current == Waiting)
       return false;
     r = response;
     if (deferred)
       audio.nack(r, deferred);
-    else if (r.b[3] != 6)
+    else if (r.b[3] != 6) {
       audio.expected = expectedPoll;
+      audio.lastRx = expectedPoll == command.get(4) + 1 ? command : lastPoll;
+      if (r.b[3] == 1)
+        needsHello = false;
+    }
     state.store(Live);
     return true;
   }
+  if (needsHello &&
+      (!p || p->b[3] != 1 || (audio.known && p->get(16) == audio.session)))
+    return false;
   if (!p && control)
     return false;
   if (p && (p->b[3] == 1 || p->b[3] == 7 || p->b[3] == 9)) {
@@ -326,8 +390,7 @@ bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
       audio.nack(r, 1);
       return true;
     }
-    if (p->b[3] == 1 && audio.known && p->get(16) == audio.session &&
-        p->get(4) == audio.expected - 1) {
+    if (audio.known && !memcmp(p, &audio.lastRx, sizeof *p)) {
       ++audio.stats.duplicates;
       return false;
     }
@@ -336,14 +399,11 @@ bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
         audio.nack(r, 3);
         return true;
       }
-      if (p->get(4) == audio.expected - 1) {
-        ++audio.stats.duplicates;
-        return false;
-      }
       if (p->get(4) != audio.expected) {
         audio.nack(r, 2);
         return true;
       }
+      audio.lastRx = *p;
       ++audio.expected;
       if (p->b[3] == 9) {
         Packet poll;
@@ -360,6 +420,7 @@ bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
     }
     audio.fault();
     command = *p;
+    lastPoll = {};
     expectedPoll = p->get(4) + 1;
     pollSession = p->get(16);
     deferred = 0;

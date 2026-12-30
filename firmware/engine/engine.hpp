@@ -22,6 +22,7 @@ uint32_t crc(const uint8_t *, unsigned);
 struct Queue {
   Packet data[4];
   std::atomic<unsigned> head{0}, tail{0};
+  void clear() { tail.store(head.load()); }
   bool push(const Packet &p) {
     unsigned h = head.load();
     if (h - tail.load() == 4)
@@ -47,6 +48,11 @@ struct Catalog {
   const char *version;
   const char *digest;
   const char *slots[8];
+  bool rawMidiSend = false;
+  uint32_t checksum = 0;
+  bool intact() const {
+    return file && size <= ZM1_MAX_BYTES && crc(file, size) == checksum;
+  }
   mado::Error load() const;
 };
 struct Stats {
@@ -73,9 +79,12 @@ private:
   void result(Packet &, const mado::Block &, uint64_t);
   void nack(Packet &, unsigned);
   void silence();
+  void advance(Packet &, const float in[16][2], float out[16][2]);
   Samples &samples;
+  bool midiEnabled = false;
   bool known = false, confirm = false, midiConfirm = false;
   uint32_t expected = 0;
+  Packet lastRx{};
   unsigned tile = 0, frame = 0, misses = 0, window = 0, gain = 0;
   int initialSkew = 0;
   mado::Route mode = mado::Thru;
