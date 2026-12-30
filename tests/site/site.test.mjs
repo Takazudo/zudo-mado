@@ -14,6 +14,235 @@ import { bundle, serve } from "../../apps/site/build.mjs";
 import { fixture } from "../../design/serve.mjs";
 
 const output = "test-results/site-rc";
+// Exact names under test-results/site-rc. The reference host paths retain
+// their original trailing dash. Verify writes from this run, never stale files.
+const accountStates = [
+  "visitor",
+  ...["register", "login"].flatMap((mode) =>
+    ["", "-back", "-pending", "-error", "-member", "-logout"].map(
+      (suffix) => mode + suffix,
+    ),
+  ),
+];
+const sharedShots = [
+  "home",
+  "fixture",
+  "account",
+  "device",
+  "studio",
+  "publish",
+  "programs",
+  "programs-detail",
+  ...accountStates,
+  "dialog",
+  "fixture-modal",
+  "fixture-error",
+  "fixture-member",
+  "fixture-logout",
+];
+const referenceShots = [
+  "tokens-",
+  "components-density-",
+  "components-",
+  "examples-",
+  "components-preview-",
+];
+const written = new Set();
+function record(filename) {
+  assert(!written.has(filename), "duplicate evidence " + filename);
+  written.add(filename);
+}
+function writeMetrics(name, data) {
+  const file = name + ".json";
+  writeFileSync(output + "/" + file, JSON.stringify(data));
+  record(file);
+}
+function verifyEvidence() {
+  const expected = [
+    "unsupported-null.png",
+    "unsupported-throw.png",
+    "unsupported-draw.png",
+  ];
+  for (const width of [360, 767, 768, 1440])
+    for (const theme of ["light", "dark"])
+      for (const input of ["mouse", "touch"]) {
+        const prefix = [width, theme, input].join("-");
+        expected.push(prefix + ".json");
+        for (const state of sharedShots)
+          expected.push(prefix + "-" + state + ".png");
+        if (process.env.W_COMPARE) {
+          expected.push(prefix + "-reference.json");
+          for (const state of referenceShots)
+            expected.push(prefix + "-" + state + ".png");
+        }
+      }
+  assert.deepEqual([...written].sort(), expected.sort());
+  console.log(
+    "W evidence writes",
+    written.size,
+    "PNG",
+    expected.filter((x) => x.endsWith(".png")).length,
+    "JSON",
+    expected.filter((x) => x.endsWith(".json")).length,
+  );
+}
+const styleFields = [
+  "backgroundColor",
+  "color",
+  "fontFamily",
+  "fontSize",
+  "lineHeight",
+  "borderRadius",
+  "minHeight",
+];
+const homeSelectors = [
+  "html",
+  "figure",
+  "figcaption button",
+  ".primary",
+  ".notes",
+];
+const fixtureSelectors = ["html", "article", "#clear", "#new", ".notes"];
+const nestedSelectors = [
+  ".zui-action",
+  "[data-density=standard] .zui-action",
+  ".zui-prose",
+  ".zui-sample",
+];
+
+// Layout data only. Never serialize text, form values, requests, storage or URLs.
+async function snapshot(page, selectors = {}) {
+  await page.evaluate(() => document.fonts.ready);
+  return page.evaluate((selectors) => {
+    const media = (query) => matchMedia(query).matches;
+    const root = document.documentElement;
+    function measure(element) {
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      const path = [];
+      for (let node = element; node; node = node.parentElement) {
+        const index = node.parentElement
+          ? Array.prototype.indexOf.call(node.parentElement.children, node) + 1
+          : 1;
+        path.unshift(node.localName + ":nth-child(" + index + ")");
+      }
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return {
+        selector: path.join(" > "),
+        tag: element.localName,
+        type: element.getAttribute("type"),
+        autocomplete: element.getAttribute("autocomplete"),
+        rect: { x, y, width, height },
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        background: style.backgroundColor,
+        color: style.color,
+        border: style.borderColor,
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize,
+        lineHeight: style.lineHeight,
+        outline: {
+          color: style.outlineColor,
+          style: style.outlineStyle,
+          width: style.outlineWidth,
+          offset: style.outlineOffset,
+        },
+        focusVisible: element.matches(":focus-visible"),
+        theme: element.closest("[data-theme]")?.dataset.theme ?? null,
+        colorScheme: style.colorScheme,
+        density: element.closest("[data-density]")?.dataset.density ?? null,
+        control: style.getPropertyValue("--control").trim(),
+        row: style.getPropertyValue("--row").trim(),
+        referenceControl: style
+          .getPropertyValue("--size-zui-ui-control")
+          .trim(),
+        referenceRow: style.getPropertyValue("--size-zui-ui-row").trim(),
+        minHeight: style.minHeight,
+      };
+    }
+    const visible = (selector) =>
+      Array.from(document.querySelectorAll(selector)).filter(
+        (e) => e.getClientRects().length > 0,
+      );
+    const fields = Object.fromEntries(
+      Object.entries(selectors).map(([role, selector]) => {
+        const node = document.querySelector(selector);
+        if (!node) throw Error("Missing evidence target " + selector);
+        return [role, measure(node)];
+      }),
+    );
+    return {
+      environment: {
+        dpr: devicePixelRatio,
+        locale: navigator.language,
+        lang: root.lang,
+        viewport: { width: innerWidth, height: innerHeight },
+        scrollX,
+        scrollY,
+        colorScheme: media("(prefers-color-scheme: dark)") ? "dark" : "light",
+        pointer: media("(pointer: coarse)")
+          ? "coarse"
+          : media("(pointer: fine)")
+            ? "fine"
+            : "none",
+        reducedMotion: media("(prefers-reduced-motion: reduce)"),
+      },
+      overflow: {
+        scrollWidth: root.scrollWidth,
+        clientWidth: root.clientWidth,
+        horizontal: root.scrollWidth > innerWidth,
+      },
+      focus: measure(document.activeElement),
+      controls: visible("a,button,select,input").map(measure),
+      inputs: visible("input").map(measure),
+      errors: visible("[role=alert]").map(measure),
+      dialog: measure(document.querySelector("dialog[open]")),
+      selectors,
+      fields,
+    };
+  }, selectors);
+}
+
+async function fixtureFlow(ref, name, touch) {
+  const states = {};
+  const save = async (state, selectors) => {
+    await bounds(ref, touch);
+    states[state] = await snapshot(ref, selectors);
+    await capture(ref, name + "-fixture-" + state);
+  };
+  const open = ref.locator("#new");
+  await open.focus();
+  await ref.keyboard.press("Enter");
+  await ref.locator("dialog[open]").waitFor();
+  assert(await ref.locator("#title:focus").count());
+  const form = { field: "#title", submit: "#save", cancel: "#cancel" };
+  await save("modal", form);
+  await ref.locator("#save").click();
+  await ref.locator("[role=alert]").waitFor();
+  await save("error", { ...form, alert: "[role=alert]" });
+  await ref.keyboard.press("Escape");
+  await ref.locator("#new:focus").waitFor();
+  states.closed = await snapshot(ref, { opener: "#new" });
+  assert.equal(states.closed.dialog, null);
+  await ref.locator("#login").click();
+  assert.equal(await ref.locator("#state").textContent(), "下書き");
+  await save("member", {
+    logout: "#login",
+    membership: "#state",
+    announcement: "#status",
+  });
+  await ref.locator("#login").click();
+  assert.equal(await ref.locator("#state").textContent(), "下書き例");
+  await save("logout", {
+    login: "#login",
+    membership: "#state",
+    announcement: "#status",
+  });
+  return states;
+}
+
 async function metrics(page, ...selectors) {
   return page.evaluate(
     (selectors) =>
@@ -77,6 +306,7 @@ async function capture(page, name) {
     fullPage: true,
     timeout: 30000,
   });
+  record(name + ".png");
 }
 async function matrix(browser, site, comparison, membership) {
   for (const [width, height] of [
@@ -112,18 +342,9 @@ async function matrix(browser, site, comparison, membership) {
         await bounds(page, hasTouch);
         await capture(page, name + "-home");
         await capture(ref, name + "-fixture");
-        const styles = await metrics(
-          page,
-          "html",
-          "figure",
-          "figcaption button",
-          ".primary",
-          ".notes",
-        );
-        assert.deepEqual(
-          styles,
-          await metrics(ref, "html", "article", "#clear", "#new", ".notes"),
-        );
+        const styles = await metrics(page, ...homeSelectors);
+        const fixtureStyles = await metrics(ref, ...fixtureSelectors);
+        assert.deepEqual(styles, fixtureStyles);
         assert(contrast(...styles[0]) >= 4.5);
         assert(contrast(...styles[3]) >= 4.5);
         const border = await toggle.evaluate(
@@ -138,10 +359,64 @@ async function matrix(browser, site, comparison, membership) {
         assert.equal(box.width, box.height * 2);
         const cta = await page.locator(".primary").boundingBox();
         assert(cta.y + cta.height <= height);
-        writeFileSync(
-          output + "/" + name + ".json",
-          JSON.stringify({ styles, box, cta }),
-        );
+        const home = await snapshot(page, {
+          paper: "html",
+          panel: "figure",
+          stage: "canvas",
+          compact: "figcaption button",
+          standard: ".primary",
+          prose: ".notes",
+          heading: "h1",
+        });
+        const fixtureHome = await snapshot(ref, {
+          paper: "html",
+          panel: "article",
+          stage: "article canvas",
+          compact: "#clear",
+          standard: "#new",
+          prose: ".notes",
+          heading: "h1",
+        });
+        for (const { environment } of [home, fixtureHome]) {
+          assert.equal(environment.dpr, 1);
+          assert.equal(environment.locale, "ja");
+          assert.deepEqual(environment.viewport, { width, height });
+          assert.equal(environment.pointer, hasTouch ? "coarse" : "fine");
+          assert.equal(environment.colorScheme, colorScheme);
+          assert.equal(environment.reducedMotion, hasTouch);
+        }
+        const fixtureStates = await fixtureFlow(ref, name, hasTouch);
+        const evidence = {
+          schema: "mado-w-site-v1",
+          styleFields,
+          styles,
+          box,
+          cta,
+          homeSelectors,
+          fixtureSelectors,
+          fixtureStyles,
+          home,
+          fixtureHome,
+          fixtureStates,
+          mapping: {
+            home: "Aligned style slots: paper, panel, compact, standard, prose. W interactive stage vs F first study.",
+            scopes:
+              "Null theme or density means no explicit attribute. W and F inherit system theme and standard density by default. Compare environment, computed colors and control/row tokens.",
+            dialog:
+              "W device instructions and close button vs F draft form and cancel. Escape restores the respective opener.",
+            input:
+              "W account fields vs F #title only for standard input geometry and focus.",
+            error:
+              "W invalid code vs F guest save rejection. Compare alert styling and preserved input, not cause.",
+            member:
+              "W verified member and logout vs F local member toggle #login and status #state.",
+            unsupported:
+              "F has no registration, verification, resend, session restore or device instructions. W has no draft save form.",
+          },
+          routes: {},
+          account: {},
+          dialog: {},
+        };
         if (process.env.W_COMPARE) {
           const headings = {
             "tokens/": "Design tokens",
@@ -182,28 +457,62 @@ async function matrix(browser, site, comparison, membership) {
                   () => document.documentElement.scrollWidth <= innerWidth,
                 ),
               );
-              hosts[path] = { body, heading, h, m };
+              hosts[path] = {
+                body,
+                heading,
+                h,
+                m,
+                raw: await snapshot(ref, {
+                  body: "body",
+                  main: "main",
+                  heading: "main h1",
+                }),
+              };
             }
             await capture(
               ref,
               name + "-" + path.split("?")[0].replaceAll("/", "-"),
             );
           }
-          writeFileSync(
-            output + "/" + name + "-reference.json",
-            JSON.stringify(hosts),
-          );
           const [compact, standard, prose, panel] = await metrics(
             ref,
-            ".zui-action",
-            "[data-density=standard] .zui-action",
-            ".zui-prose",
-            ".zui-sample",
+            ...nestedSelectors,
           );
           assert.deepEqual(compact.slice(2), styles[2].slice(2));
           assert.deepEqual(standard, styles[3]);
           assert.deepEqual(prose.slice(2, 5), styles[4].slice(2, 5));
           assert.deepEqual(panel.slice(0, 2), styles[1].slice(0, 2));
+          const nested = {
+            path: "components/preview/?slug=density&variant=Nested",
+            compact,
+            standard,
+            prose,
+            panel,
+            raw: await snapshot(
+              ref,
+              Object.fromEntries(
+                ["compact", "standard", "prose", "panel"].map((key, index) => [
+                  key,
+                  nestedSelectors[index],
+                ]),
+              ),
+            ),
+          };
+          writeMetrics(name + "-reference", {
+            schema: "mado-w-reference-v1",
+            styleFields,
+            ...hosts,
+            nested,
+            mapping: {
+              body: "home.paper colors",
+              heading: "home.heading foreground and hierarchy",
+              main: "viewport containment",
+              compact: "home.compact typography and sizing",
+              standard: "home.standard",
+              prose: "home.prose typography",
+              panel: "home.panel colors",
+            },
+          });
         }
         const frame = () =>
           page.locator("canvas").evaluate((e) => e.toDataURL());
@@ -221,11 +530,30 @@ async function matrix(browser, site, comparison, membership) {
             styles[0][0],
           ) >= 3,
         );
+        const openerSelector = {
+          opener: ".deck > .row:last-child > .row > button",
+        };
+        evidence.dialog.before = await snapshot(page, openerSelector);
         await page.keyboard.press("Enter");
         await page.locator("dialog[open]").waitFor();
         await bounds(page, hasTouch);
+        evidence.dialog.open = await snapshot(page, {
+          ...openerSelector,
+          close: "dialog button",
+        });
+        assert.equal(
+          evidence.dialog.open.focus.selector,
+          evidence.dialog.open.fields.close.selector,
+        );
+        await capture(page, name + "-dialog");
         await page.keyboard.press("Escape");
         assert(await opener.evaluate((e) => e === document.activeElement));
+        evidence.dialog.closed = await snapshot(page, openerSelector);
+        assert.equal(evidence.dialog.closed.dialog, null);
+        assert.equal(
+          evidence.dialog.closed.focus.selector,
+          evidence.dialog.closed.fields.opener.selector,
+        );
         await page.locator(".primary").click();
         await page.getByText("このページは現在利用できません。").waitFor();
         await page.goBack();
@@ -242,6 +570,7 @@ async function matrix(browser, site, comparison, membership) {
           assert.equal(response.status(), 200);
           await page.locator("h1").waitFor();
           await bounds(page, hasTouch);
+          evidence.routes[path] = await snapshot(page, { heading: "h1" });
           await capture(
             page,
             name +
@@ -250,7 +579,15 @@ async function matrix(browser, site, comparison, membership) {
               (path.includes("?") ? "-detail" : ""),
           );
         }
-        await accountFlow(page, membership, name, hasTouch, styles);
+        evidence.account = await accountFlow(
+          page,
+          membership,
+          name,
+          hasTouch,
+          styles,
+        );
+        assert.deepEqual(Object.keys(evidence.account), accountStates);
+        writeMetrics(name, evidence);
         console.log("W account and routes", name);
         await page.locator("select").selectOption("dark");
         await page.reload();
@@ -274,10 +611,13 @@ async function accountFlow(page, site, name, touch, styles) {
   const address = page.getByLabel("メールアドレス");
   const display = page.getByLabel("表示名");
   const code = page.getByLabel("メールの確認コード");
+  const states = {};
   const state = async (step, field) => {
     await field.waitFor();
     assert(await field.evaluate((e) => document.activeElement === e), step);
     await bounds(page, touch);
+    states[step] = await snapshot(page, { panel: ".account .panel" });
+    assert.equal(states[step].errors.length, step.endsWith("-error") ? 1 : 0);
     await capture(page, name + "-" + step);
   };
   const expected = [];
@@ -355,6 +695,7 @@ async function accountFlow(page, site, name, touch, styles) {
     await state(mode + "-logout", address);
     assert.equal(await address.inputValue(), "");
   }
+  return states;
 }
 async function synthetic(browser, site) {
   const page = await browser.newPage({
@@ -607,4 +948,5 @@ test("isolated adapters and comparison matrix", async (t) => {
     "http://127.0.0.1:" + f.httpServer.address().port + "/__fixture/",
     membership,
   );
+  verifyEvidence();
 });
