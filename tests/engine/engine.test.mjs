@@ -65,7 +65,7 @@ test("F inner frames survive replay, bad offsets, a split image, trial and a los
     requests.push(
       spiControl({
         type: 7,
-        seq: requests.length + 1,
+        seq: requests.length * 3 + 1,
         epoch: 7,
         packet: {
           type,
@@ -117,6 +117,23 @@ test("F inner frames survive replay, bad offsets, a split image, trial and a los
   assert.equal(json(9).seedHealthy, true);
   assert.equal(json(9).generation, 1);
   assert.equal(json(11).code, "SIGNATURE");
+  assert.deepEqual(
+    execFileSync(exe, ["commit"], { input: Buffer.concat(requests) }),
+    result,
+  );
+  const bad = requests.slice(0, 8);
+  const altered = readSpiControl(bad[6]);
+  altered.packet.payload[0] ^= 1;
+  bad[6] = spiControl(altered);
+  const rejected = execFileSync(exe, ["corrupt"], {
+    input: Buffer.concat(bad),
+  });
+  const failure = readSpiControl(rejected.subarray(-1024)).packet;
+  assert.equal(failure.type, 16);
+  assert.equal(
+    JSON.parse(Buffer.from(failure.payload).toString()).code,
+    "DIGEST",
+  );
 });
 
 test("Seed3 links fresh QSPI images for 16 and 32 frames with read-only MSC, K and SDRAM", () => {
@@ -169,4 +186,42 @@ test("Seed3 links fresh QSPI images for 16 and 32 frames with read-only MSC, K a
     );
     run("arm-none-eabi-size", "-A", out + "/firmware.elf");
   }
+});
+
+test("Pinned read-only FatFs mounts only synthetic sectors and survives removal", () => {
+  const fat = sdk + "/Middlewares/Third_Party/FatFs/src";
+  const driver = dir + "/fatfs";
+  mkdirSync(driver + "/option", { recursive: true });
+  for (const name of ["ff.c", "ff.h", "diskio.h", "option/ccsbcs.c"])
+    copyFileSync(fat + "/" + name, driver + "/" + name);
+  // FatFs's legacy embedded typedefs assume a 32-bit long. Match ARM on LP64.
+  writeFileSync(
+    driver + "/integer.h",
+    readFileSync(fat + "/integer.h", "utf8").replace(
+      /long(\s+(?:D?WORD|LONG);)/g,
+      "int$1",
+    ),
+  );
+  writeFileSync(
+    driver + "/ffconf.h",
+    readFileSync(sdk + "/src/sys/ffconf.h", "utf8").replace(
+      '#include "util/bsp_sd_diskio.h"',
+      "",
+    ),
+  );
+  run(
+    "gcc",
+    "-std=c11",
+    "-O2",
+    "-I" + driver,
+    driver + "/ff.c",
+    driver + "/option/ccsbcs.c",
+    "tests/engine/fat.c",
+    "-o",
+    driver + "/volume",
+  );
+  assert.match(
+    execFileSync(driver + "/volume", { encoding: "utf8" }),
+    /remount OK/,
+  );
 });

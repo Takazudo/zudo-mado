@@ -53,7 +53,7 @@ void Engine::silence() {
   mode = mado::Thru;
   gain = 0;
   relay = false;
-  confirm = false;
+  confirm = midiConfirm = false;
   mado::panic();
 }
 void Engine::fault() {
@@ -187,6 +187,10 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
       return nack(reply, 2);
     ++expected;
     misses = 0;
+    if (kind == 6 && (p.get<uint64_t>(8) || p.get(20) != 1 ||
+                      p.get<uint64_t>(24) || p.b[32] < 1 || p.b[32] > 6 ||
+                      !zero(p.b + 33, 3) || !zero(p.b + 40, 980)))
+      return nack(reply, 4);
     if (kind == 4 || kind == 5 || kind == 6) {
       fault();
       reply.start(9, tx++, session);
@@ -218,7 +222,11 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
     ahead.route = flags;
     for (unsigned j = 0; j < count; ++j) {
       auto event = p.get<zm1_event>(544 + 16 * j);
-      if (event.sample < first || event.sample >= first + 16)
+      if (event.sample < first || event.sample >= first + 16 ||
+          (j &&
+           (event.sample - first < ahead.events[j - 1].sample - now - 32 ||
+            (event.sample - first == ahead.events[j - 1].sample - now - 32 &&
+             event.ordinal <= ahead.events[j - 1].ordinal))))
         return nack(reply, 4);
       event.sample = now + 32 + (event.sample - first);
       ahead.events[j] = event;
@@ -238,17 +246,27 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
     // enable sound.
     if (event.channel == 0 && (event.type == ZM_DOWN || event.type == ZM_UP))
       confirm = event.type == ZM_DOWN;
-    if (!panic && confirm && event.channel == 1 && event.type == ZM_DOWN) {
+    if (!panic && midiConfirm && event.channel == 0 && event.type == ZM_DOWN) {
+      if (mode != mado::Thru)
+        mado::midiEnable(true);
+      confirm = midiConfirm = false;
+    } else if (!panic && confirm && event.channel == 1 &&
+               event.type == ZM_DOWN) {
       choose(input.route == 4   ? mado::Engine
              : input.route == 2 ? mado::Mix
                                 : mado::Thru,
              .5f, true, false);
-      confirm = false;
+      confirm = midiConfirm = false;
+    } else if (event.channel == 1 &&
+               (event.type == ZM_DOWN || event.type == ZM_UP)) {
+      midiConfirm = event.type == ZM_DOWN;
     }
   }
   samples.boundary(program->metadata[6]);
   mado::Block block;
   auto status = mado::audio(input.slice, block);
+  if (status == mado::QUEUE)
+    ++stats.overruns;
   if (status == mado::ASSET)
     ++stats.assets;
   else if (status != mado::OK)
@@ -257,7 +275,7 @@ void Engine::tick(const Packet *rx, Packet &reply, const float in[16][2],
     mode = mado::Thru;
     gain = 0;
     relay = false;
-    confirm = false;
+    confirm = midiConfirm = false;
   }
   if (mode != mado::Thru && !relay)
     relay = true;

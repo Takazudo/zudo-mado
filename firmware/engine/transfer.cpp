@@ -270,12 +270,12 @@ namespace engine {
 void Endpoint::service(uint32_t ms) {
   if (state.load() == Waiting) {
     if (command.b[3] == 1) {
-      if (transfer.phase == Transfer::Idle) {
-        float silence[16][2]{};
-        audio.tick(&command, response, silence, silence);
-        control = false;
-      } else
-        audio.nack(response, 6);
+      transfer.disconnect();
+      float silence[16][2]{};
+      audio.tick(&command, response, silence, silence);
+      control = transfer.phase != Transfer::Idle;
+      if (control)
+        audio.fault();
     } else {
       control = true;
       if (!transfer.exchange(command, response, ms))
@@ -326,6 +326,11 @@ bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
       audio.nack(r, 1);
       return true;
     }
+    if (p->b[3] == 1 && audio.known && p->get(16) == audio.session &&
+        p->get(4) == audio.expected - 1) {
+      ++audio.stats.duplicates;
+      return false;
+    }
     if (p->b[3] != 1) {
       if (!audio.known || p->get(16) != audio.session) {
         audio.nack(r, 3);
@@ -348,6 +353,8 @@ bool Endpoint::slice(const Packet *p, Packet &r, const float in[16][2],
           audio.nack(r, 4);
           return true;
         }
+        if (!control && audio.relay)
+          audio.fault();
         return false;
       }
     }

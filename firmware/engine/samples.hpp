@@ -21,7 +21,7 @@ bool pathFor(const char *name, char (&path)[68]);
 // A complete random-access window for K's bidirectional grain and sample
 // readers.
 struct Samples {
-  enum Status { Detached, Unsupported, Loading, Ready, Failed };
+  enum Status { Detached, Unsupported, Loading, Ready };
   explicit Samples(Bank (&memory)[8][2]) : banks(memory) {}
   void mount(bool fat32);
   void detach(Media &);

@@ -23,6 +23,9 @@ def edit(file, match, replacement, count=1):
     path.write_text(content)
 
 
+# H v1 fail-low lines PB6 relay and PB8 host. The SDK trap otherwise leaves outputs high.
+edit("src/sys/system.cpp", r"void HardFault_Handler\(\)\s*\{",
+     "void HardFault_Handler() { GPIOB->BSRR = (GPIO_PIN_6 | GPIO_PIN_8) << 16;")
 edit("src/sys/system.cpp", r"PLL2P + = 8; // 25MHz", "PLL2P = 2;")
 edit("src/sys/system.cpp", r"(?m)^    PeriphClkInitStruct\.PLL2\.PLL2RGE + = RCC_PLL2VCIRANGE_2;", "    PeriphClkInitStruct.PLL2.PLL2RGE = RCC_PLL2VCIRANGE_3;")
 for name, value in [("_FS_READONLY", 1), ("_USE_MKFS", 0)]:

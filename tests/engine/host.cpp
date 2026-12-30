@@ -184,10 +184,12 @@ void bridge(const char *path) {
 void notes() {
   Rig a;
   a.hello(markerImage);
-  a.e.choose(mado::Engine, 1, true, true);
+  a.e.choose(mado::Engine, 1, true, false);
   a.sensor();
-  a.p.b[22] = 1;
-  a.p.put(544, zm1_event{33, ZM_ON, 4, 64, 92, 0});
+  a.p.b[22] = 3;
+  a.p.put(544, zm1_event{32, ZM_DOWN, 1, 0, 0, 0});
+  a.p.put(560, zm1_event{32, ZM_DOWN, 0, 0, 0, 1});
+  a.p.put(576, zm1_event{33, ZM_ON, 4, 64, 92, 2});
   a.tick();
   a.steps(2);
   assert(a.r.b[22] == 1 && a.r.b[552] == ZM_ON);
@@ -265,16 +267,78 @@ void waves() {
   a.steps(31);
   assert(a.out[15][0] == a.out[15][1] && a.out[15][0] > .24f);
 }
+void contention() {
+  Queue q;
+  Packet p{};
+  for (unsigned n = 0; n < 100; n++) {
+    for (unsigned k = 0; k < 4; k++) {
+      p.start(2, n * 4 + k, 7);
+      p.seal();
+      assert(q.push(p));
+    }
+    assert(!q.push(p));
+    for (unsigned k = 0; k < 4; k++) {
+      assert(q.pop(p) && p.get(4) == n * 4 + k &&
+             p.get(1020) == crc(p.b, 1020));
+    }
+    assert(!q.pop(p));
+  }
+  Rig a;
+  a.hello();
+  a.sensor();
+  a.p.b[20] = 4;
+  a.tick();
+  a.steps(2);
+  assert(!a.e.relay);
+  a.sensor();
+  a.p.b[20] = 4;
+  a.p.b[22] = 2;
+  auto first = a.p.get<uint64_t>(8);
+  a.p.put(544, zm1_event{first, ZM_DOWN, 0, 0, 0, 0});
+  a.p.put(560, zm1_event{first + 1, ZM_DOWN, 1, 0, 0, 1});
+  a.tick();
+  a.steps(2);
+  assert(a.e.relay);
+  a.steps(15);
+  a.sensor();
+  a.p.b[22] = 1;
+  a.p.put(544, zm1_event{a.p.get<uint64_t>(8), ZM_PANIC, 0, 0, 0, 0});
+  a.tick();
+  a.steps(2);
+  assert(!a.e.relay && a.out[15][0] == 0);
+}
 int main(int argc, char **argv) {
   assert(argc == 2);
-  if (!strcmp(argv[1], "transfer")) {
+  if (!strcmp(argv[1], "transfer") || !strcmp(argv[1], "commit") ||
+      !strcmp(argv[1], "corrupt")) {
     Rig a;
     a.hello();
     while (fread(&a.p, 1024, 1, stdin) == 1) {
-      assert(a.t.exchange(a.p, a.r, 2));
+      assert(!a.endpoint.slice(&a.p, a.r, a.in, a.out));
+      assert(!a.e.relay);
+      Packet poll;
+      poll.start(9, a.p.get(4) + 1, 7);
+      poll.seal();
+      assert(!a.endpoint.slice(&poll, a.r, a.in, a.out));
+      a.endpoint.service(2);
+      poll.start(9, a.p.get(4) + 2, 7);
+      poll.seal();
+      assert(a.endpoint.slice(&poll, a.r, a.in, a.out));
       assert(fwrite(&a.r, 1024, 1, stdout) == 1);
     }
+    if (!strcmp(argv[1], "corrupt")) {
+      assert(a.t.phase == Transfer::Rollback && a.e.program == &monitorImage &&
+             !a.e.relay);
+      return 0;
+    }
     assert(a.t.phase == Transfer::Trial && !a.t.committed(2, true));
+    if (!strcmp(argv[1], "commit")) {
+      assert(!a.t.committed(1, false));
+      assert(a.t.committed(1, true) && a.e.program == &markerImage &&
+             a.t.generation == 1 && !a.e.relay);
+      assert(!a.t.committed(1, true));
+      return 0;
+    }
     a.t.disconnect();
     a.t.watchdog(5001);
     assert(a.t.phase == Transfer::Trial);
@@ -283,6 +347,7 @@ int main(int argc, char **argv) {
            !a.e.relay);
     return 0;
   }
+  contention();
   audio();
   bridge(argv[1]);
   notes();

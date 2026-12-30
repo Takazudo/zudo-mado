@@ -73,26 +73,7 @@ void storage() {
     samples.service(disk, dsp.program->slots, dsp.program->metadata[6]);
 }
 
-struct Queue {
-  Packet data[4];
-  std::atomic<unsigned> head{0}, tail{0};
-  bool push(const Packet &p) {
-    unsigned h = head.load();
-    if (h - tail.load() == 4)
-      return false;
-    data[h % 4] = p;
-    head.store(h + 1);
-    return true;
-  }
-  bool pop(Packet &p) {
-    unsigned t = tail.load();
-    if (t == head.load())
-      return false;
-    p = data[t % 4];
-    tail.store(t + 1);
-    return true;
-  }
-} incoming, outgoing;
+Queue incoming, outgoing;
 Packet DMA_BUFFER_MEM_SECTION rx, tx;
 uint32_t sequence = 0, wireEpoch = 0;
 std::atomic<unsigned> overflow{0};
@@ -123,6 +104,7 @@ void callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out,
   for (unsigned ch = 0; ch < 2; ch++)
     memset(out[ch], 0, count * sizeof(float));
   if (count != MADO_BLOCK) {
+    overflow.store(1);
     relayPin.Write(false);
     return;
   }
@@ -134,13 +116,13 @@ void callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out,
     Packet request, response;
     bool send = endpoint.slice(incoming.pop(request) ? &request : nullptr,
                                response, input, output);
-    if ((send && !outgoing.push(response)) || overflow.exchange(0)) {
+    if (overflow.exchange(0) || (send && !outgoing.push(response))) {
       ++dsp.stats.overruns;
-      dsp.fault();
+      endpoint.abort();
       relayPin.Write(false);
       return;
     }
-    relayPin.Write(dsp.relay);
+    relayPin.Write(endpoint.active());
     for (unsigned i = 0; i < 16; i++)
       for (unsigned ch = 0; ch < 2; ch++)
         out[ch][base + i] = output[i][ch];

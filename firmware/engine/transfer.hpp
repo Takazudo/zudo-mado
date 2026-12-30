@@ -44,6 +44,15 @@ class Endpoint {
 public:
   Endpoint(Engine &e, Transfer &t) : audio(e), transfer(t) {}
   void service(uint32_t ms);
+  bool active() const {
+    return state.load() == Live && !control && audio.relay;
+  }
+  void abort() {
+    if (state.load() == Waiting)
+      deferred = 5;
+    else
+      audio.fault();
+  }
   bool slice(const Packet *request, Packet &reply, const float in[16][2],
              float out[16][2]);
 

@@ -19,6 +19,26 @@ struct alignas(32) Packet {
   void seal();
 };
 uint32_t crc(const uint8_t *, unsigned);
+struct Queue {
+  Packet data[4];
+  std::atomic<unsigned> head{0}, tail{0};
+  bool push(const Packet &p) {
+    unsigned h = head.load();
+    if (h - tail.load() == 4)
+      return false;
+    data[h % 4] = p;
+    head.store(h + 1);
+    return true;
+  }
+  bool pop(Packet &p) {
+    unsigned t = tail.load();
+    if (t == head.load())
+      return false;
+    p = data[t % 4];
+    tail.store(t + 1);
+    return true;
+  }
+};
 struct Catalog {
   const uint8_t *file;
   unsigned size;
@@ -54,7 +74,7 @@ private:
   void nack(Packet &, unsigned);
   void silence();
   Samples &samples;
-  bool known = false, confirm = false;
+  bool known = false, confirm = false, midiConfirm = false;
   uint32_t expected = 0;
   unsigned tile = 0, frame = 0, misses = 0, window = 0, gain = 0;
   int initialSkew = 0;
