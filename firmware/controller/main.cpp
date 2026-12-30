@@ -162,11 +162,10 @@ static void exchange() {
                          (1u << MADO_DMA_BRIDGE_TX));
 }
 static void run() {
-  static uint32_t last = time_us_32(), seq = 0, epoch = 1, read = 0, start = 0,
-                  scan = 0;
+  static uint32_t last = time_us_32(), seq = 0, read = 0, start = 0, scan = 0;
   static bool flight = false, prepared = false;
   static uint8_t sentType = 0;
-  static uint32_t sentSequence = 0;
+
   const uint32_t now = time_us_32();
   if (flight) {
     if (dma_channel_is_busy(MADO_DMA_BRIDGE_RX) || spi_is_busy(spi0)) {
@@ -180,19 +179,26 @@ static void run() {
       busy_wait_at_least_cycles(12);
       gpio_put(MADO_RP_GPIO_BRIDGE_CS_N, 1);
       rx.receive(rxWords);
-      if (sentType == 1) {
-        if (rx.type == 1 && rx.checksum == crc(&rx, 1020) &&
-            rx.epoch == epoch && rx.sequence == sentSequence && rx.flags == 1 &&
-            rx.caps == 255 && rx.magic[0] == 'Z' && rx.magic[1] == 'M' &&
-            rx.magic[2] == 1)
-          linkState.hello(epoch, rx.sequence + 1, rx.sample);
+      if (sentType == 1 || sentType == 9) {
+        if (linkState.acceptHello(rx)) {
+          tx = {};
+          tx.epoch = linkState.epoch;
+          tx.sequence = seq;
+          tx.sample = linkState.reserveSensor();
+          if (adc.capture(tx, ring + ((read + 384) & 511), 128)) {
+            tx.seal();
+            tx.words(txWords);
+            prepared = true;
+          } else
+            linkState.stop(State);
+        }
       } else if (sentType == 2)
         linkState.result(rx);
     }
     flight = false;
     if (prepared && linkState.ready) {
-      if (tx.sample < linkState.next + 32) {
-        auto delay = linkState.next + 32 - tx.sample;
+      if (tx.sample < linkState.firstSensor - 16) {
+        auto delay = linkState.firstSensor - 16 - tx.sample;
         tx.sample += delay;
         for (unsigned i = 0; i < tx.count; i++)
           tx.events[i].sample += delay;
@@ -228,10 +234,11 @@ static void run() {
       tx = linkState.nack(seq++);
       linkState.error = Ok;
     } else {
-      tx.type = 1;
-      tx.epoch = ++epoch;
-      seq = 1;
-      tx.mv[0][1] = 1;
+      if (linkState.exhausted()) {
+        read = (read + 128) & 511;
+        return;
+      }
+      tx = linkState.greeting(seq);
     }
     tx.seal();
     tx.words(txWords);
@@ -240,7 +247,9 @@ static void run() {
   // ADC-paced. Build the following packet while DMA owns txWords.
   if (prepared) {
     sentType = tx.type;
-    sentSequence = tx.sequence;
+    if (sentType == 2)
+      ++seq;
+
     exchange();
     txWords = txWords == packets[0] ? packets[1] : packets[0];
     start = time_us_32();
@@ -249,9 +258,9 @@ static void run() {
   }
   if (linkState.ready) {
     tx = {};
-    tx.sequence = seq++;
-    tx.epoch = epoch;
-    tx.sample = linkState.next + (flight ? 48 : 32);
+    tx.sequence = seq;
+    tx.epoch = linkState.epoch;
+    tx.sample = linkState.reserveSensor();
     if (!adc.capture(tx, ring + read, 128))
       linkState.stop(State);
     if (scan != encoderTick) {

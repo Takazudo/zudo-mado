@@ -80,6 +80,40 @@ static void panelTest() {
 }
 static void linkTest() {
   Link l;
+  uint32_t seq = 0;
+  Link timeout{};
+  for (unsigned n = 0; n < 12000; n++) {
+    assert(!timeout.exhausted());
+    auto req = timeout.greeting(seq);
+    assert(req.sequence == n % 3000 && req.epoch == n / 3000 + 1);
+  }
+  assert(timeout.exhausted() && !timeout.ready);
+  auto first = l.greeting(seq);
+  auto second = l.greeting(seq);
+  assert(first.epoch == second.epoch && second.sequence == 1 &&
+         second.type == 9 && !second.caps);
+  first.sequence = 42;
+  first.zero[0] = 1;
+  first.seal();
+  assert(!l.acceptHello(first));
+  first = l.greeting(seq);
+  first.sequence = 42;
+  first.seal();
+  assert(l.acceptHello(first) && l.expected == 43);
+  Packet idle{};
+  idle.type = 9;
+  idle.epoch = l.epoch;
+  idle.caps = 0;
+  for (unsigned n = 0; n < 5; n++) {
+    idle.sequence = 43 + n;
+    idle.seal();
+    assert(l.result(idle) == (n < 4));
+  }
+  assert(!l.ready && l.error == Sequence);
+  Message quiet;
+  assert(!l.midi.pop(quiet));
+  auto another = l.greeting(seq);
+  assert(first.epoch != another.epoch && !l.acceptHello(first));
   Packet p = readPacket("result");
   l.hello(3, 7, 112);
   assert(l.result(p));

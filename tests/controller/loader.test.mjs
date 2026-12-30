@@ -5,6 +5,7 @@ import { compile } from "../../sdk/index.mjs";
 import graph from "../../contracts/example.json" with { type: "json" };
 import frames from "../../contracts/frames.json" with { type: "json" };
 import {
+  crc,
   frame,
   readFrame,
   spiControl,
@@ -91,6 +92,24 @@ const factory = await Promise.all(
   }),
 );
 
+function syntheticRelay(exchange) {
+  let greeting;
+  return new Relay((bytes) => {
+    if (bytes[3] === 1) {
+      greeting = Buffer.from(bytes);
+      return spiControl({ type: 9, epoch: 0, seq: 0 });
+    }
+    if (greeting) {
+      const reply = greeting;
+      greeting = null;
+      const { seq } = readSpiControl(bytes);
+      reply.writeUInt32LE(seq, 4);
+      reply.writeUInt32LE(crc(reply.subarray(0, 1020)), 1020);
+      return reply;
+    }
+    return exchange(bytes);
+  });
+}
 async function fixture() {
   const flash = new Flash();
   const entries = factory.map(({ bytes, ...item }, i) => {
@@ -101,7 +120,7 @@ async function fixture() {
     next,
     offset = 0;
   const received = [];
-  const relay = new Relay((bytes) => {
+  const relay = syntheticRelay((bytes) => {
     const { seq, epoch, type, packet } = readSpiControl(bytes);
     const header = { seq, epoch };
     if (type === 9) return spiControl({ ...header, type: 8, packet: next });
@@ -112,6 +131,7 @@ async function fixture() {
       offset += packet.payload.length;
     }
     next = { seq: packet.seq, type: 15, offset };
+    if (packet.type === 1) next.payload = json({ boardId, generation });
     return spiControl({ ...header, type: 9 });
   });
   const options = {
@@ -429,7 +449,7 @@ test("Seed resume after lost ACK restarts at the inner durable offset", () => {
   const offsets = [];
   let ack,
     drop = true;
-  const relay = new Relay((bytes) => {
+  const relay = syntheticRelay((bytes) => {
     const { type, epoch, seq, packet } = readSpiControl(bytes);
     if (type === 9) {
       if (drop && ack.offset === 968) {
@@ -447,7 +467,7 @@ test("Seed resume after lost ACK restarts at the inner durable offset", () => {
       case 1:
         ack.payload = json({
           boardId,
-          pending: { ...claim, state: "paused", nextOffset: 968 },
+          pending: drop ? null : { ...claim, state: "paused", nextOffset: 968 },
         });
         break;
       case 8:
@@ -462,4 +482,39 @@ test("Seed resume after lost ACK restarts at the inner durable offset", () => {
   });
   relay.stage({ ...claim, request }, data);
   assert.deepEqual(offsets, [0, 968, 1936]);
+});
+
+test("a changed spare fails the final integrity check before trial", async () => {
+  const { os, send, stage, relay, flash } = await fixture();
+  await send(3, request);
+  await stage();
+  await send(5);
+  flash.program(address(slot, 0), [0]);
+  relay.exchange = () => assert.fail("must not activate");
+  await send(6, token, 0, "DIGEST");
+  assert.equal(os.phase, "rollback");
+  assert.equal(os.state.generation, 9);
+});
+
+test("a command rejection is terminal even if the inner code resembles link loss", () => {
+  let exchanges = 0;
+  const relay = syntheticRelay((bytes) => {
+    const { type, epoch, seq } = readSpiControl(bytes);
+    exchanges++;
+    return spiControl(
+      type === 7
+        ? { type: 9, epoch, seq }
+        : {
+            type: 8,
+            epoch,
+            seq,
+            packet: { type: 16, seq: 0, payload: json({ code: "TIMEOUT" }) },
+          },
+    );
+  });
+  assert.throws(
+    () => relay.stage({ target: "program", request }, image),
+    /TIMEOUT/,
+  );
+  assert.equal(exchanges, 2);
 });

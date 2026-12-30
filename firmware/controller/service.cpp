@@ -217,7 +217,9 @@ bool MidiIn::byte(Packet &p, uint64_t sample, uint8_t b) {
              ch, first, b);
 }
 void MidiOut::panic() {
-  count = panicIndex = 0;
+  if (enabled)
+    panicIndex = 0;
+  count = 0;
   enabled = false;
 }
 bool MidiOut::push(zm1_event e) {
@@ -350,8 +352,62 @@ void Link::stop(LinkError e) {
     display.dropped++;
   display.tiles = 0;
   ready = false;
+  attempts = 0;
   error = e;
   midi.panic();
+}
+Packet Link::greeting(uint32_t &seq) {
+  // The slave can only echo a newly received epoch on a subsequent exchange.
+  if (!attempts || attempts == 3000) {
+    ++epoch;
+    ++sessions;
+    attempts = seq = 0;
+  }
+  ++attempts;
+  Packet p;
+  p.sequence = seq++;
+  p.epoch = epoch;
+  if (attempts == 1) {
+    p.type = 1;
+    p.mv[0][1] = 1;
+  } else {
+    p.type = 9;
+    p.caps = 0;
+  }
+  return p;
+}
+bool Link::acceptHello(const Packet &p) {
+  if (!attempts)
+    return false;
+  if (p.checksum != crc(&p, 1020)) {
+    stop(Crc);
+    return false;
+  }
+  if (p.type == 9) {
+    Packet poll{};
+    poll.sequence = p.sequence;
+    poll.epoch = p.epoch;
+    poll.type = 9;
+    poll.caps = 0;
+    if (memcmp(&poll, &p, 1020))
+      stop(Format);
+    return false;
+  }
+  if (memcmp(p.magic, "ZM\1", 3) || p.type != 1 || p.epoch != epoch ||
+      p.flags != 1 || p.count || p.id || p.tile || p.caps != 255 ||
+      p.mv[0][0] != 0 || p.mv[0][1] != 1 || p.mv[0][2] != 0 ||
+      p.mv[0][3] != 0 || p.sample > UINT64_MAX - 64) {
+    stop(Format);
+    return false;
+  }
+  auto raw = reinterpret_cast<const uint8_t *>(&p);
+  for (unsigned i = 40; i < 1020; i++)
+    if (raw[i]) {
+      stop(Format);
+      return false;
+    }
+  hello(epoch, p.sequence + 1, p.sample);
+  return true;
 }
 void Link::hello(uint32_t session, uint32_t seq, uint64_t first) {
   epoch = session;
@@ -361,6 +417,9 @@ void Link::hello(uint32_t session, uint32_t seq, uint64_t first) {
   error = Ok;
   missed = slices = 0;
   drift = 0;
+  attempts = priming = 0;
+  firstSensor = first + 32;
+  display.received = 0;
   display.started = false;
   display.tiles = 0;
 }
@@ -371,9 +430,22 @@ bool Link::result(const Packet &p) {
     stop(Crc);
     return false;
   }
+  if (p.type == 9 && !slices) {
+    Packet poll{};
+    poll.sequence = expected;
+    poll.epoch = epoch;
+    poll.type = 9;
+    poll.caps = 0;
+    if (memcmp(&poll, &p, 1020) || ++priming > 4) {
+      stop(Sequence);
+      return false;
+    }
+    ++expected;
+    return true;
+  }
   if (memcmp(p.magic, "ZM\1", 3) || p.type != 3 || p.count > 29 ||
-      (p.flags & ~23) || !(p.flags & 7) ||
-      ((p.flags & 7) & ((p.flags & 7) - 1))) {
+      p.caps != 255 || p.sample > UINT64_MAX - 64 || (p.flags & ~23) ||
+      !(p.flags & 7) || ((p.flags & 7) & ((p.flags & 7) - 1))) {
     stop(Format);
     return false;
   }
@@ -426,12 +498,14 @@ bool Link::result(const Packet &p) {
     stop(Format);
     return false;
   }
-  missed = 0;
+  missed = sessions = 0;
   expected++;
   if (++slices % 128 == 0) {
     drift = p.sample >= next ? int(p.sample - next) : -int(next - p.sample);
-    if (p.sample > next)
+    if (p.sample > next) {
+      firstSensor += p.sample - next;
       next = p.sample;
+    }
   }
   next += 16;
   return true;

@@ -337,9 +337,16 @@ export class Supervisor {
     }
     this.change("VERIFY", { pending: { ...p, name: checked.name } });
   }
-  activate() {
+  async activate() {
     step(this.phase, "ACTIVATE");
     const p = this.state.pending;
+    try {
+      await this.preflight(p);
+    } catch (e) {
+      this.change("POWER");
+      throw e;
+    }
+    check(!this.disconnectPending, "STATE");
     this.deadline = this.clock() + 5000;
     this.change("ACTIVATE");
     try {
@@ -507,7 +514,7 @@ export class Supervisor {
           this.change("MATCH");
         } else {
           exact(r, "boardId transferId");
-          if (type === 6) this.activate();
+          if (type === 6) await this.activate();
           else if (type === 7) this.change("CANCEL");
           else throw Error("OPCODE");
         }
@@ -516,6 +523,7 @@ export class Supervisor {
     return { offset: this.state?.pending?.nextOffset ?? 0 };
   }
   async request(bytes) {
+    check(bytes instanceof Uint8Array && bytes.byteLength <= 1044, "SIZE");
     const raw = Buffer.from(bytes),
       packet = readFrame(raw),
       { seq, type } = packet;

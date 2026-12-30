@@ -31,6 +31,26 @@ A slice provides 36000 system ticks. At one gap clock only about 1162 ticks rema
 
 Timer 0 alarm 1 samples the active-low controls at 1 ms. Three stable readings, two Gray transitions per detent, 800 ms menu hold and a protected 500 ms two-button panic are software choices. I browses and confirms on release. II supplies signed changes during play. UART0 divisor 216 gives 31250 baud at 108 MHz and 3125 bytes/s in 8N1. Timestamps on target have slice resolution. The 128-message FIFO reserves 32 releases, merges queued CC and drains panic reset messages on overload. Enable MIDI output only after local consent. TRS A wiring and optoisolation await B.
 
+## Full-duplex startup regression
+
+Under THRU, send one HELLO at local sequence 0. Keep its epoch while clocking POLLs. A canonical POLL armed before the exchange may still carry the old epoch. It conveys no state. Validate the delayed HELLO against the requested epoch and start tracking the peer counter from its sequence + 1. After 3000 unanswered exchanges at nominal cadence or a link failure, start a new epoch, up to three retries. Recheck elapsed time separately when integrating a stalled bus.
+
+Send the first sensor block for HELLO sample + 32. Advance by 16 per transmitted sensor. Before the first RESULT, consume at most four correctly sequenced POLLs without advancing the expected return sample. This local startup bound covers two pre-armed polls in the regression. Once results start, a POLL is a fault. In stopped mode start inner HELLO at sequence 0 only after the outer handshake. Keep the outer counters advancing through CONTROL, POLL and REPLY.
+
+The O suite always checks the queued exchange order. When firmware/engine is assembled it also builds the real E host endpoint with K. To reproduce the separate [E draft](https://github.com/Takazudo/zudo-mado/pull/38) check from the O branch with the pinned tools, use a disposable copy of E only.
+
+```sh
+peer=d5485c24eb0b1ea57d69d989cdfd30eaeb355311
+git fetch origin "$peer"
+git diff --exit-code HEAD "$peer" -- packages sdk hardware contracts
+probe=$(mktemp -d "$PWD/.build/peer.XXXXXX")
+git archive "$peer" firmware/engine | tar -x -C "$probe"
+ln -s "$PWD"/{packages,sdk,hardware,contracts} "$probe/"
+MADO_BUILD_DIR="$probe" node tests/controller/joint.mjs "$probe/firmware/engine"
+```
+
+The synthetic slave re-arms before the codec callback. With its initial sequence 400, RP sends HELLO 0 then POLLs 1…6. Seed returns HELLO 406, POLLs 407…408, then RESULT 409 at sample 0. The test checks 300 results across two drift windows. A separate 31-exchange program trial reaches provisional health under THRU. This covers queued startup and volatile transfer only. Final commit confirmation across reboot, PAIR support on Seed, conflicting encoder consent and panic gestures, and the MIX amount need joint agreement. No new wire fields are assumed.
+
 ## Capacity model for B review
 
 Candidates only, independent of footprints. [Winbond W25Q64JV](https://www.winbond.com/export/sites/winbond/product-selection-guide/file/2025-Product-Selection-Guide-Winbond-Code-Storage-Flash-Memory.pdf) provides 64 Mbit for boot QSPI. [W25Q256JV](https://www.winbond.com/hq/product/code-storage-flash/qspi-nor/w25q-jv/?__locale=en&partNo=W25Q256JVBIQ) provides 256 Mbit for separate GP40…43 SPI1 storage (DMA 6/7 reserved). B must select exact parts and confirm protection regions, addressing above 16 MiB, endurance, erase latency, voltage and assembly. All offsets below are byte offsets, end exclusive.
@@ -50,7 +70,7 @@ Candidates only, independent of footprints. [Winbond W25Q64JV](https://www.winbo
 |SPI1|0x1200000|0x1400000|64 rotating 32768-byte inventory snapshots|
 |SPI1|0x1400000|0x2000000|49152 rotating 256-byte DATA records|
 
-The standalone ELF uses SDK default XIP at 0x10000000. Its measured link span is 44036 bytes, main SRAM through 0x20007c18 (31768 bytes), plus 4096 bytes in SCRATCH_Y. Linkage excludes the JS host supervisor, final bootloader, factory content and E image. These are capacities for review, not a boot partition table or proof that either final image fits. A relocated A/B link, Seed image size and its protected recovery partition require E and B agreement.
+The standalone ELF uses SDK default XIP at 0x10000000. Its measured link span is 45036 bytes, main SRAM ending at 0x20007c14 exclusive (31764 bytes), plus 4096 bytes in SCRATCH_Y. Linkage excludes the JS host supervisor, final bootloader, factory content and E image. [E's provisional builds](https://github.com/Takazudo/zudo-mado/blob/d5485c24eb0b1ea57d69d989cdfd30eaeb355311/firmware/engine/README.md) report 182236 and 182284 bytes, each within the proposed Seed staging allowance. A relocated A/B link, final image sizes and protected recovery partitions require E and B agreement.
 
 ## Journal and update decisions
 

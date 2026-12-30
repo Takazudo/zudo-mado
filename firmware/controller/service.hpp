@@ -89,6 +89,18 @@ struct Link {
   uint64_t next = 0;
   int drift = 0;
   bool ready = false;
+  unsigned attempts = 0, priming = 0, sessions = 0;
+  bool exhausted() const {
+    return sessions >= 4 && (!attempts || attempts >= 3000);
+  }
+  uint64_t firstSensor = 0;
+  uint64_t reserveSensor() {
+    auto first = firstSensor;
+    firstSensor += 16;
+    return first;
+  }
+  Packet greeting(uint32_t &seq);
+  bool acceptHello(const Packet &p);
   LinkError error = Ok;
   void stop(LinkError);
   void hello(uint32_t session, uint32_t seq, uint64_t first);

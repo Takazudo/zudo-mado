@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  copyFileSync,
+  mkdirSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import spi from "../../contracts/spi.json" with { type: "json" };
 import frames from "../../contracts/frames.json" with { type: "json" };
@@ -131,4 +137,11 @@ test("Pico SDK RP2350B build, PIO cycle counts, DMA assignments, SPI stalls and 
   assert.equal(16 * 16 * c.sample, 12288000);
   assert.equal(2048 * 16 * 30, 983040);
   console.log("SPI spare us, one gap clock", (1 / rate - duration(1)) * 1e6);
+});
+
+import { joint } from "./joint.mjs";
+test("independent SPI sequences, delayed HELLO, queued POLL and first RESULT", async () => {
+  assert.ok(dir);
+  await joint(dir);
+  if (existsSync("firmware/engine")) await joint(dir, "firmware/engine");
 });
