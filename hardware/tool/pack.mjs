@@ -15,6 +15,16 @@ export const digest = (file) =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
 export const json = (path) => JSON.parse(readFileSync(path));
 export function pack() {
+  // npm pack includes mode bits from both the checkout and the staging area.
+  const mask = process.umask(0o077);
+  try {
+    return build();
+  } finally {
+    process.umask(mask);
+  }
+}
+
+function build() {
   mkdirSync(".build", { recursive: true });
   const work = resolve(mkdtempSync(".build/H-")),
     runtime = work + "/runtime",
