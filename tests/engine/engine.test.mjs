@@ -1,0 +1,172 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
+import { generate } from "../../firmware/engine/catalog.mjs";
+import { spiControl, readSpiControl } from "../../packages/contract/wire.mjs";
+import { canonical } from "../../packages/contract/index.mjs";
+import spi from "../../contracts/spi.json" with { type: "json" };
+import transport from "../../contracts/transport.json" with { type: "json" };
+const dir = process.env.MADO_BUILD_DIR;
+const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: "inherit" });
+const exe = dir + "/host";
+const seed = process.env.LIBDAISY_DIR;
+const include = "firmware/engine";
+const sdk = dir + "/lib";
+const file = dir + "/fixtures";
+let marker;
+
+test("SDK catalog and native K run SPI audio, independent rendering, MIDI and interrupted WAV prefetch", async () => {
+  assert.match(dir, /^\//);
+  run("node", "sdk/generate.mjs", dir);
+  [, marker] = await generate(dir);
+  const sources = ["core", "control", "visual", "dsp", "midi"].map(
+    (n) => "packages/core/" + n + ".cpp",
+  );
+  run(
+    "g++",
+    "-std=c++17",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-O2",
+    "-ffp-contract=off",
+    "-I" + dir,
+    "-I" + include,
+    ...sources,
+    ...["samples", "engine", "transfer"].map((n) => include + "/" + n + ".cpp"),
+    "tests/engine/host.cpp",
+    "-o",
+    exe,
+  );
+  const block = Buffer.alloc(1024),
+    [prefix, end] = transport.control[1];
+  block.write(prefix, 0, "hex");
+  block.write(end, 1020, "hex");
+  writeFileSync(file, Buffer.concat([Buffer.from(spi.sensor, "hex"), block]));
+  run(exe, file);
+});
+
+test("F inner frames survive replay, bad offsets, a split image, trial and a lost commit", () => {
+  const identity = { boardId: "testboard", transferId: "a12" };
+  const begin = {
+    ...identity,
+    digest: marker.digest,
+    generation: 0,
+    id: marker.meta.id,
+    replace: true,
+    size: marker.file.length,
+    slot: 101,
+    version: marker.meta.version,
+  };
+  const requests = [];
+  let seq = 0;
+  function add(type, payload, offset = 0, num = seq++) {
+    requests.push(
+      spiControl({
+        type: 7,
+        seq: requests.length + 1,
+        epoch: 7,
+        packet: {
+          type,
+          seq: num,
+          offset,
+          payload:
+            payload === undefined
+              ? new Uint8Array()
+              : payload instanceof Uint8Array
+                ? payload
+                : Buffer.from(canonical(payload)),
+        },
+      }),
+    );
+  }
+  add(1);
+  add(3, begin);
+  add(4, marker.file.slice(0, 400));
+  add(4, marker.file.slice(0, 400), 0, 2);
+  add(4, new Uint8Array([1]), 0, 2);
+  add(4, marker.file.slice(400), 401);
+  add(4, marker.file.slice(400), 400);
+  add(5);
+  add(6, identity);
+  add(14);
+  add(7, identity);
+  add(13);
+  const result = execFileSync(exe, ["transfer"], {
+    input: Buffer.concat(requests),
+  });
+  assert.equal(result.length, requests.length * 1024);
+  let replies = requests.map((request, i) => {
+    const response = readSpiControl(result.subarray(i * 1024, (i + 1) * 1024));
+    assert.equal(response.type, 8);
+    assert.equal(response.epoch, 7);
+    assert.equal(response.packet.seq, readSpiControl(request).packet.seq);
+    return response.packet;
+  });
+  assert.deepEqual(
+    replies.map((x) => x.type),
+    [15, 15, 15, 15, 16, 16, 15, 15, 15, 15, 16, 16],
+  );
+  assert.deepEqual(
+    replies.slice(2, 7).map((x) => x.offset),
+    [400, 400, 400, 400, marker.file.length],
+  );
+  const json = (i) => JSON.parse(Buffer.from(replies[i].payload).toString());
+  assert.equal(json(0).boardId, "testboard");
+  assert.equal(json(9).seedHealthy, true);
+  assert.equal(json(9).generation, 1);
+  assert.equal(json(11).code, "SIGNATURE");
+});
+
+test("Seed3 links fresh QSPI images for 16 and 32 frames with read-only MSC, K and SDRAM", () => {
+  assert.ok(seed);
+  run("python3", include + "/prepare.py", seed, sdk);
+  run("make", "-s", "-j4", "-C", sdk);
+  mkdirSync("test-results/engine", { recursive: true });
+  for (const block of [16, 32]) {
+    const out = block === 16 ? dir : dir + "/profile";
+    if (block === 32) {
+      mkdirSync(out);
+      for (const f of ["catalog.hpp", "operators.hpp"])
+        copyFileSync(dir + "/" + f, out + "/" + f);
+    }
+    run(
+      "make",
+      "-s",
+      "-j3",
+      "-C",
+      include,
+      "LIBDAISY_DIR=" + sdk,
+      "BUILD_DIR=" + out,
+      "BLOCK=" + block,
+      out + "/firmware.elf",
+    );
+    const symbols = execFileSync(
+      "arm-none-eabi-nm",
+      ["-C", out + "/firmware.elf"],
+      { encoding: "utf8" },
+    );
+    for (const symbol of [
+      "mado::audio(",
+      "mado::render(",
+      "USBH_MSC_Read",
+      "mado_vbus",
+      "f_read",
+      "DmaTransmitAndReceive",
+      "engine::Transfer::exchange",
+    ])
+      assert.ok(symbols.includes(symbol), symbol);
+    assert.doesNotMatch(
+      symbols,
+      /\b(f_write|f_mkfs|disk_write|USBH_MSC_Write)\b/,
+    );
+    const map = readFileSync(out + "/firmware.map", "utf8");
+    assert.match(map, /\.runtime\s+0xc0000000/);
+    copyFileSync(
+      out + "/firmware.map",
+      "test-results/engine/seed-" + block + ".map",
+    );
+    run("arm-none-eabi-size", "-A", out + "/firmware.elf");
+  }
+});
