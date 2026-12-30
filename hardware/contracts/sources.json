@@ -1,0 +1,107 @@
+{
+  "rp": [
+    "https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf",
+    "RP2350 release 9, 2026-11-19, fig 3, tables 1674–1679, GPIO function and DREQ tables, §12.3.4.10",
+    "b048edd5bed92643912697e04c70f3e482c9b7db88375863d21faf1cae09c537"
+  ],
+  "ti": [
+    "https://www.ti.com/lit/ds/symlink/ads8686s.pdf",
+    "SBAS905C table 5-1, §6, §7.4.2.5.2, §7.5.3, §8.2.2, PZA0080A",
+    "ff3504ed9ee48c071bce0c306721cec9d7dd53f5d20125000b605dfe23d0b778"
+  ],
+  "seed": [
+    "https://daisy.nyc3.cdn.digitaloceanspaces.com/products/seed3/Daisy_Seed3_datasheet.pdf",
+    "v2.2.0 tables 1–3 and figs 1.3, 1.5. Cross-check seedDrawing, stm and lib.",
+    "98313a133ff9dffe7fca3367425e6acf8bcc2386ef1c33d3a0778e7f2911a772"
+  ],
+  "seedDrawing": [
+    "https://daisy.nyc3.cdn.digitaloceanspaces.com/products/seed3/Seed3-Pinout.pdf",
+    "v1.0.0",
+    "2c05ec15123505b7a06f4dd123816eab76adc71cf3e9c2e380db93b3954a180c"
+  ],
+  "stm": [
+    "https://www.st.com/resource/en/datasheet/stm32h750ib.pdf",
+    "DS12556 rev 8, AF tables, wide VCO tables 38 and 135, SPI tables 94 and 193",
+    "40d31484a7c50adc849c455f7b80f29d6a99dc11e3913f2fd92ef346ece7bb53"
+  ],
+  "lib": [
+    "https://github.com/electro-smith/libDaisy/tree/d74d16d43e4b3079725552ea9bbabc0114292ce7/src",
+    "daisy_seed.h/.cpp, per/spi.cpp, per/sai.cpp, sys/system.cpp, sys/stm32h7xx_hal_conf.h, usbh/usbh_conf.c and root Makefile"
+  ],
+  "halPll2": [
+    "https://github.com/STMicroelectronics/stm32h7xx-hal-driver/blob/404a70d4c19c124636c78801ff7c0dbc87bc4256/Inc/stm32h7xx_hal_rcc_ex.h#L493-L496",
+    "libDaisy Drivers/STM32H7xx_HAL_Driver gitlink. PLL2 input range selectors, SHA-256 of raw header.",
+    "ab317edde8f6504b60e8d6097e889a2938699587dd83bbe909c19bcdeeaf5db7"
+  ],
+  "header": [
+    "https://www.samtec.com/products/tsw-108-07-g-s",
+    "8-contact header, through-hole 2.54 mm"
+  ],
+  "socket": [
+    "https://www.samtec.com/products/ssw-108-01-g-s",
+    "8-contact socket, through-hole 2.54 mm"
+  ],
+  "jack": [
+    "https://www.thonk.co.uk/wp-content/uploads/2014/02/Thonkiconn_Jack_Datasheet.pdf",
+    "PJ301M-12 original, top view, drawing Feb 2014",
+    "891841b4ba156f95164165dcdedafb79701af156c8f675134cab1e519fd2ee4b"
+  ],
+  "tvs": [
+    "https://www.littelfuse.com/assetdocs/littelfuse-tvs-diode-smaj-hr-datasheet?assetguid=e64d1018-01c1-49d6-85e1-2d2c2f7526f8",
+    "SMAJ-HR, bidirectional 12 V row",
+    "caba10aa223030bbf09f76c0d0dd4918a323151c0610ab9f288086bea30ff4de"
+  ],
+  "res": [
+    "https://yageogroup.com/component-documentation/download/specsheet/RC0805FR-071KL",
+    "1 kΩ, 1%, 0805"
+  ],
+  "usbR": [
+    "https://yageogroup.com/component-documentation/download/specsheet/RC0805FR-0727RL",
+    "27 Ω candidate, RP table 1678"
+  ],
+  "encoder": [
+    "https://tech.alpsalpine.com/cms.media/product_catalog_ec_01_ec11e_en_611f078659.pdf",
+    "EC11E drawing 2, 15 pulses, 30 detents, switch contacts D/E",
+    "08dae9fa97a2a97d9c9954e87455aff6f0cc557be1fb84fcb0f11608937ba241"
+  ],
+  "panel": [
+    "https://www.adafruit.com/product/5036",
+    "2.5 mm 1/16, G/B exchanged. Verify IDC orientation and grounds against actual lot."
+  ],
+  "ahct": [
+    "https://www.ti.com/lit/ds/symlink/sn74ahct245.pdf",
+    "PW, fig 5-1 and table 5-1",
+    "9e1ded06a2c7c7a235003859827224a1df869135ac4670f7608b9dc6420ff22c"
+  ],
+  "typec": [
+    "https://gct.co/files/drawings/usb4105.pdf",
+    "USB4105 contact table. Shield and mechanical tabs pending B.",
+    "fb331fbabee8392ed2937ed757c1610cb0f174b84625147c0b580a18eea8c0e5"
+  ],
+  "pd": [
+    "https://www.ti.com/lit/ds/symlink/tps25730.pdf",
+    "SLVSGP9 table 5-1 and §9.2 TPS25730D schematic, including pads 39 and 40",
+    "fb00fbbe2e29104e0631e2b2a2869887a51965313e4e777f678fd2fe6ab6296b"
+  ],
+  "host": [
+    "https://www.kycon.com/Catalog_PDF/KUSBX.pdf",
+    "Type A receptacle, contacts only. Shell and tail variant pending B."
+  ],
+  "trs": [
+    "https://www.kycon.com/Pub_Eng_Draw/STX-3100-3C.pdf",
+    "A5 schematic, board drawing from bottom. See midi for DIN mapping. Confirm with a plug before layout release.",
+    "fcf6a632761570312a0e3b31d12a5f41820f437a7cd7affe3222479acdb3eac0"
+  ],
+  "midi": [
+    "https://midi.org/specification-for-trs-adapters-adopted-and-released",
+    "Type A interface only, B selects isolated receiver, transmitter and verifies mechanical fit."
+  ],
+  "wire": [
+    "../../contracts/transport.md",
+    "ZM1 v1.0.0 RP-to-Seed exchanges"
+  ],
+  "device": [
+    "../../contracts/ZM1.md",
+    "ZM1 v1.0.0 clock and I/O"
+  ]
+}
