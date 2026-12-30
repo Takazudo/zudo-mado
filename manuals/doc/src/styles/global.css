@@ -18,6 +18,8 @@
 }
 
 @media (pointer: coarse) {
+  /* The generated sidebar sets 40px inline on its tree control. */
+  button[data-sidebar-broaden] { min-height: 44px !important; }
   button, [data-zd-mobile-toc] a {
     min-width: 44px;
     min-height: 44px;

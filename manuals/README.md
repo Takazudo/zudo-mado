@@ -25,3 +25,7 @@ pnpm check:site
 - /docs/hardware/ は ModelStage の入口です。/layout/stage.json と4個の WRL はこのサイト用に作成した配置説明です。実在部品の CAD、実寸、証明には使えません。実データ導入時は作成元、改版、再配布権と照合記録を添えて公開リストの更新を D に依頼してください。
 - 部品の正本は .claude/skills/component-*/、対象の選択は circuit/publication/selection.json、許諾済みの静的ファイルは assets.json に記録します。初版は部品・出典・配置・規則とも0件で、CAD と作業用資料の自動公開は無効です。発注情報と根拠の契約は [.claude の仕様](.claude/skills/component-spec-audit/references/contract.md) に従います。未確認は未確認のまま残してください。
 - D の生成物は circuit/generated/preflight.json と doc/src/content/docs/components/ 以下です。これらを直接編集せず、入力のレビュー後に再生成します。公開 URL は /docs/components/、catalog/、records/、integration/。生データを doc/public/ にコピーしません。
+
+## 表示比較
+
+初期化時の Graphite スタイルを基準にします。専用の styleguide ルートは生成されません。同じ日本語記事・設定・依存を持つ使い捨てコピーで doc/src/styles/global.css だけ初期化直後のものに戻し、pnpm build で出力した doc/dist をローカル HTTP で配信します。ルートで `MANUALS_REFERENCE=http://127.0.0.1:4423 node tools/check.mjs D` を実行すると通常の検査に加えて基準側の色・書体・見出しサイズを照合し、test-results/manuals/ に対の画像と DOM の寸法を残します。360×800、767×900、768×900、1440×960 の各サイズで明色タッチと暗色キーボードを確認します。動きを抑制し、非対応と再試行は 360px で検査します。
