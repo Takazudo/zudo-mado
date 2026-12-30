@@ -32,9 +32,11 @@ void field(int i, float a, float b, float c) {
   auto &s = rt.st[i];
   float *z = out(i);
   z[1] = 0;
-  int x = int(clamp(b, 0, 31)), y = int(clamp(c, 0, 15)), p = y * 32 + x;
+  auto position = [&]() {
+    return int(clamp(c, 0, 15)) * 32 + int(clamp(b, 0, 31));
+  };
   if (n.mode == 2) {
-    z[0] = rt.voronoi[p];
+    z[0] = rt.voronoi[position()];
     int near = int(z[0] * 11 + .5f);
     z[1] = near != s.key;
     s.key = near;
@@ -50,6 +52,7 @@ void field(int i, float a, float b, float c) {
   // Later arrivals update the completed cell and its running energy directly.
   auto hits = rt.strikes[n.offset];
   if (a > 0) {
+    int p = position();
     if (p >= k || (s.started && k >= 512 && p >= k - 512))
       hits[p / 32] |= 1u << (p % 32);
     else {
@@ -70,28 +73,42 @@ void field(int i, float a, float b, float c) {
     s.on = false;
   }
   if (k < 512) {
-    int left = k % 32 ? k - 1 : k + 31, right = k % 32 == 31 ? k - 31 : k + 1,
-        up = (k + 480) % 512, down = (k + 32) % 512;
     auto read = [&](int j) { return s.filled ? f[j] : 0.f; };
-    float neighbors = read(left) + read(right) + read(up) + read(down);
     float v = read(k);
     switch (n.mode) {
     case 0: {
-      int count = int(neighbors + read((left + 32) % 512) +
-                      read((right + 32) % 512) + read((left + 480) % 512) +
-                      read((right + 480) % 512));
-      v = count == 3 || (v && count == 2);
-      if (v && !read(k))
+      if (!s.filled)
+        break;
+      // Strikes only change next. Reuse the left and center columns of
+      // this immutable generation, wrapping each row independently.
+      auto column = [&](int j) {
+        return f[(j + 480) & 511] + f[j] + f[(j + 32) & 511];
+      };
+      if (!(k & 31)) {
+        s.b = column(k + 31);
+        s.c = column(k);
+      }
+      float right = column((k & 31) == 31 ? k - 31 : k + 1);
+      float count = s.b + s.c + right - v;
+      s.b = s.c;
+      s.c = right;
+      if (count == 3 && !v)
         s.on = true;
+      v = count == 3 || (v && count == 2);
       break;
     }
-    case 1:
+    case 1: {
+      int left = k % 32 ? k - 1 : k + 31, right = k % 32 == 31 ? k - 31 : k + 1;
+      float neighbors = read(left) + read(right) + read((k + 480) % 512) +
+                        read((k + 32) % 512);
       v = sample((.5f * neighbors - (s.filled > 1 ? prev[k] : 0)) * .965f);
       break;
+    }
     case 3:
       v = .9f * v + .1f * random01(s.rng);
       break;
-    case 4:
+    case 4: {
+      int up = (k + 480) % 512, down = (k + 32) % 512;
       if (k >= 480) {
         if (v > .5f)
           s.on = true;
@@ -101,6 +118,7 @@ void field(int i, float a, float b, float c) {
       if (k >= 32 && read(up) > .1f && read(k) < .1f)
         v = read(up);
       break;
+    }
     }
     if (strike(k))
       v = 1;

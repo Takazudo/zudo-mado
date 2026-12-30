@@ -58,12 +58,19 @@ async function measure(graph, trace, peakIndex = -1) {
   return counts;
 }
 
-for (const kind of ["cells", "voronoi", "distinct", "independent", "timers"]) {
+for (const kind of [
+  "cells",
+  "voronoi",
+  "life",
+  "distinct",
+  "independent",
+  "timers",
+]) {
   test("M7 slice pressure " + kind, async () => {
     const { add, graph: base, c, e, a, b } = rack();
     let graph = base;
     const t = { samples: 32, changes: [{ at: 0, stereo: [0.3, -0.1] }] };
-    if (kind === "cells" || kind === "voronoi") {
+    if (kind === "cells" || kind === "voronoi" || kind === "life") {
       if (kind === "cells") {
         for (let i = 0; i < 31; i++) add("field", i % 5, [e, c, c]);
         t.samples = 1632;
@@ -73,7 +80,7 @@ for (const kind of ["cells", "voronoi", "distinct", "independent", "timers"]) {
         for (let j = 0; j < 28; j++)
           monitor.nodes.push({
             op: "field",
-            mode: 2,
+            mode: kind === "life" ? 0 : 2,
             value: 0,
             inputs: [
               { node: gate, port: 1 },
@@ -82,6 +89,17 @@ for (const kind of ["cells", "voronoi", "distinct", "independent", "timers"]) {
             ],
           });
         graph = monitor;
+        if (kind === "life") {
+          t.samples = 3232;
+          const { nodes, cost, drawCommands, memory } = budget(graph);
+          assert.deepEqual(
+            [nodes, cost, drawCommands, memory],
+            [77, 500, 4, 0],
+          );
+          const over = structuredClone(graph);
+          over.nodes.push(structuredClone(over.nodes.at(-1)));
+          await assert.rejects(compile(over), /BUDGET/);
+        }
       }
     } else if (kind === "distinct" || kind === "independent") {
       // 15 distinct source ports. Exercise both a gain chain and
@@ -122,6 +140,7 @@ for (const kind of ["cells", "voronoi", "distinct", "independent", "timers"]) {
       ]).flat();
     }
     const host = await parity(graph, t);
+    if (kind === "life") assert.equal(host.summary.usage.dspBytes, 524288);
     if (kind === "timers") assert.equal(host.summary.usage.actions, 16);
     if (kind === "distinct" || kind === "independent") {
       assert.equal(host.probes[95][1], 1);
@@ -145,12 +164,97 @@ for (const kind of ["cells", "voronoi", "distinct", "independent", "timers"]) {
       "sample592",
       counts[37],
     );
+    if (kind === "life") {
+      assert.equal(counts.length, 202);
+      console.log(
+        kind,
+        "sample2096",
+        counts[131],
+        "over budget",
+        counts.filter((n) => n > 160000).length,
+      );
+    }
     const executed = (await measure(graph, t, counts.indexOf(peak))).at(-1);
     console.log(kind, "per-instruction cross-check", executed);
     assert.ok(executed > 0 && executed <= peak && executed >= peak * 0.9);
     assert.ok(peak <= 160000);
   });
 }
+
+test("Life preserves strike timing, toroidal births and seeded generations", async () => {
+  const { add, graph } = builder({ ...example().meta, capabilities: 255 });
+  const [, edge] = add("cv");
+  const [x] = add("cv", 0, [], 1);
+  const [y] = add("cv", 0, [], 2);
+  const [field] = add("field", 0, [edge, x, y]);
+  const [zero] = add("const");
+  const [one] = add("const", 0, [], 1);
+  const [ink] = add("color", 0, [one, one, one]);
+  const [view] = add("raster", 2, [field, zero, ink]);
+  add("display", 0, [view]);
+  add("out", 0, add("stereo"));
+
+  // Two queued strikes and one after the cell was visited. The blinker
+  // crosses both grid seams when it rotates. No strikes forces a reseed.
+  const strikes = [
+    [2, 31],
+    [4, 0],
+    [1100, 1],
+  ].flatMap(([at, B]) => [
+    { at, cv: { A: 2500, B, C: 15 } },
+    { at: at + 1, cv: { A: 0 } },
+  ]);
+  for (const changes of [strikes, []]) {
+    let seed = graph.meta.seed ^ Math.imul(field.node, 0x9e3779b9);
+    const initial = Array.from({ length: 512 }, (_, k) => {
+      if (changes.length) return Number([511, 480, 481].includes(k));
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return Number((seed >>> 8) / 16777216 < Math.fround(0.2));
+    });
+    for (const arm of emulate ? [false, true] : [false]) {
+      const result = await parity(
+        graph,
+        { samples: 4816, changes, probe: field.node },
+        { arm },
+      );
+      let grid = initial,
+        born = false;
+      for (let generation = 1; generation <= 3; generation++) {
+        const pixels = result.frames[generation];
+        assert.deepEqual(result.probes[100 * generation - 1].slice(0, 2), [
+          grid.filter(Boolean).length / 512,
+          Number(born),
+        ]);
+        assert.equal(result.probes[100 * generation][1], 0);
+        for (let j = 0; j < 2048; j++) {
+          const k = Math.floor(j / 128) * 32 + Math.floor((j % 64) / 2);
+          assert.equal(
+            pixels[j],
+            grid[k] * 65535,
+            "generation " + generation + " cell " + k,
+          );
+        }
+        // Evaluate eight neighbors independently of the rolling column sums.
+        born = false;
+        grid = grid.map((alive, k) => {
+          let count = 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++)
+              if (dx || dy)
+                count +=
+                  grid[
+                    ((Math.floor(k / 32) + 16 + dy) % 16) * 32 +
+                      ((k + 32 + dx) % 32)
+                  ];
+          if (!alive && count === 3) born = true;
+          return Number(count === 3 || (alive && count === 2));
+        });
+      }
+    }
+  }
+});
 
 test("two ticks at one timestamp cross the beat and retain phase", async () => {
   const { graph, trace } = fixture("transport");
