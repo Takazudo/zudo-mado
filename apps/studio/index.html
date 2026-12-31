@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja" class="mado">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>MADO ・ 試聴室</title>
+  <link rel="stylesheet" href="/design/tokens.css" /><link
+    rel="stylesheet"
+    href="/apps/studio/style.css"
+  />
+  <main>準備中…</main>
+  <script type="module">
+    import { local } from "/apps/studio/author.mjs";
+    const root = document.querySelector("main");
+    const scope = new AbortController();
+    let dispose;
+    window.addEventListener(
+      "pagehide",
+      () => {
+        scope.abort();
+        dispose?.();
+      },
+      { once: true },
+    );
+    try {
+      dispose = await local(root, scope.signal);
+      if (scope.signal.aborted) await dispose();
+      if ("serviceWorker" in navigator && !scope.signal.aborted)
+        await navigator.serviceWorker.register("/offline.js");
+    } catch (e) {
+      if (!scope.signal.aborted)
+        root.textContent = "起動できません。" + e.message;
+    }
+  </script>
+</html>
