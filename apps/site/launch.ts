@@ -82,11 +82,16 @@ export async function resolveLaunch(
   signal.throwIfAborted();
   const entry: Version = await response.json();
   signal.throwIfAborted();
+  // Public gallery launch only. Never infer owner access from a 200.
+  requireValid(entry?.state === "published");
   match(entry, id, version);
   const data = await get(base + "/bytes");
   signal.throwIfAborted();
   requireValid(
-    data.headers.get("etag") === '"' + entry.digest + '"' && data.body,
+    data.headers.get("content-type")?.trim().toLowerCase() ===
+      "application/octet-stream" &&
+      data.headers.get("etag") === '"' + entry.digest + '"' &&
+      data.body,
   );
   const reader = data.body.getReader(),
     bytes = new Uint8Array(entry.bytes);

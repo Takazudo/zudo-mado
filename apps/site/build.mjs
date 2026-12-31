@@ -1,7 +1,7 @@
 import { build } from "vite";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
-import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, lstatSync } from "node:fs";
 import { resolve, extname } from "node:path";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
@@ -43,8 +43,10 @@ function icon(size) {
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }
+// Local preview serves only this process’s known build outputs.
+const previews = new Map();
 export async function bundle(dir, plugins = []) {
-  await build({
+  const result = await build({
     root: "apps/site",
     configFile: false,
     publicDir: false,
@@ -66,30 +68,75 @@ export async function bundle(dir, plugins = []) {
       icons,
     }),
   );
-  const files = [
+  const outputs = [result].flat().flatMap((build) => build.output);
+  const fixture = outputs.some(
+    (item) =>
+      item.type === "chunk" &&
+      item.moduleIds.some((id) => id.includes("/tests/")),
+  );
+  const shell = [
     "/index.html",
     "/192.png",
     "/512.png",
     "/manifest.webmanifest",
-    ...readdirSync(dir + "/assets")
-      .sort()
-      .map((f) => "/assets/" + f),
+    ...outputs
+      .filter((item) =>
+        item.type === "chunk"
+          ? item.isEntry &&
+            item.name === "index" &&
+            /^assets\/index-[\w-]+\.js$/.test(item.fileName)
+          : /^assets\/(?:index-[\w-]+\.css|(?:jost|noto-sans)-[\w-]+\.woff2)$/.test(
+              item.fileName,
+            ),
+      )
+      .map((item) => "/" + item.fileName)
+      .sort(),
   ];
+  const files = fixture ? [] : shell;
+  const publicBytes = new Map(
+    shell.map((path) => [path, readFileSync(dir + path)]),
+  );
   const template = readFileSync("apps/site/worker.js", "utf8");
   const hash = createHash("sha256")
     .update(template)
     .update(JSON.stringify(files));
-  for (const file of files) hash.update(readFileSync(dir + file));
+  for (const file of files) hash.update(publicBytes.get(file));
   writeFileSync(
     dir + "/sw.js",
     template
       .replace("__FILES__", JSON.stringify(files))
       .replace("__VERSION__", JSON.stringify(hash.digest("hex"))),
   );
+  publicBytes.set("/sw.js", readFileSync(dir + "/sw.js"));
+  previews.set(resolve(dir), publicBytes);
 }
-export async function serve(dir, port = 0) {
+// Caller supplies exact reviewed public paths and SHA-256 pins, never URL input.
+// These optional bytes are deliberately outside the service worker cache.
+export async function serve(dir, port = 0, pins = []) {
+  const approved = new Map();
+  for (const { path, digest } of pins) {
+    if (
+      (path !== "/core.wasm" &&
+        !/^\/assets\/[a-zA-Z0-9_-]+\.(?:mado|mjs)$/.test(path)) ||
+      approved.has(path) ||
+      !/^[a-f0-9]{64}$/.test(digest)
+    )
+      throw Error("Invalid public pin");
+    if (
+      !lstatSync(dir + path).isFile() ||
+      (path.startsWith("/assets/") && !lstatSync(dir + "/assets").isDirectory())
+    )
+      throw Error("Invalid public file");
+    const bytes = readFileSync(dir + path);
+    if (createHash("sha256").update(bytes).digest("hex") !== digest)
+      throw Error("Public digest mismatch");
+    approved.set(path, bytes);
+  }
   const types = {
     ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".wasm": "application/wasm",
+    ".mado": "application/octet-stream",
     ".css": "text/css",
     ".woff2": "font/woff2",
     ".html": "text/html",
@@ -100,24 +147,29 @@ export async function serve(dir, port = 0) {
     const { pathname } = new URL(req.url, "http://127.0.0.1");
     const page = !pathname.startsWith("/api/") && route(pathname);
     const file = page ? "/index.html" : pathname;
+    const bytes = approved.get(file) ?? previews.get(resolve(dir))?.get(file);
     res.setHeader("Cache-Control", "no-store");
     if (
       !/^\/(assets\/)?[\w.-]+$/.test(file) ||
       !types[extname(file)] ||
-      !existsSync(dir + file)
+      !["GET", "HEAD"].includes(req.method) ||
+      !bytes
     ) {
       res.writeHead(404).end();
       return;
     }
     res.setHeader("Content-Type", types[extname(file)]);
-    res.end(readFileSync(dir + file));
+    res.end(bytes);
   });
   await new Promise((ok, fail) =>
     server.once("error", fail).listen(port, "127.0.0.1", ok),
   );
   return server;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const dir = resolve(".build/site");
   await bundle(dir);
   if (process.argv.includes("--serve")) {

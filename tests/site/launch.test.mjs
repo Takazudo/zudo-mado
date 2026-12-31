@@ -61,8 +61,10 @@ test("gallery reauthorizes and binds exact ETag", async (t) => {
       /^\/api\/v1\/programs\/user%2Fexample%2Fmonitor\/versions\/1\.0\.0(\/bytes)?$/,
     );
     return path.endsWith("/bytes")
-      ? new Response(entry.read(), { headers: { etag } })
-      : Response.json(entry);
+      ? new Response(entry.read(), {
+          headers: { etag, "Content-Type": "application/octet-stream" },
+        })
+      : Response.json({ ...entry, state: "published" });
   });
   await assert.rejects(resolveLaunch(url, signal));
   etag = '"' + entry.digest + '"';
