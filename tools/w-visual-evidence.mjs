@@ -539,7 +539,7 @@ export function validate(dir, stage) {
 }
 
 const pins = {
-  foundationBase: "7ceec3e1b662b3b4f3ca841ea5312226cd79181f",
+  foundationBase: "2966c3301ee5a463f6cea6f5090ad68626b8f030",
   base: "9e3b652a44b6616510624a994d25c3f4e16153eb",
   head: "0249553efc6fe83112e7e9e630e9127b8177254f",
   tree: "a9d3ca9ea850b9416d83995de7e32bfeb2b3a4c0",

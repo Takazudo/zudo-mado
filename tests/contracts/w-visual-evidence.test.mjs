@@ -392,7 +392,7 @@ test("accepted W requires both ordered parents and the exact reviewed trees", ()
 });
 
 test("bind merged W, live F and exact job attempt before sealing", () => {
-  const base = acceptedW.merge;
+  const base = "2966c3301ee5a463f6cea6f5090ad68626b8f030";
   const f = {
     head: "a".repeat(40),
     base,
@@ -436,6 +436,7 @@ test("bind merged W, live F and exact job attempt before sealing", () => {
     (d) => (d["pulls/45"].base.ref = "other"),
     (d) => (d["pulls/45"].merge_commit_sha = f.merge),
     (d) => (d["pulls/999"].base.sha = acceptedW.base),
+    (d) => (d["pulls/999"].base.sha = acceptedW.merge),
     (d) => (d["pulls/45"].head.sha = f.head),
     (d) => (d["pulls/45"].base.sha = f.head),
     (d) => (d["pulls/999"].merge_commit_sha = f.head),
