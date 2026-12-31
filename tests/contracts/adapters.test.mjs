@@ -281,6 +281,214 @@ test("direct program links select the adapter by pathname and isolate Launch byt
   }
 });
 
+test("community projections keep private identifiers out of the public types", async () => {
+  const { default: ts } = await import("typescript");
+  const file = ts.createSourceFile(
+    "routes.ts",
+    ts.sys.readFile("packages/contract/routes.ts"),
+    ts.ScriptTarget.Latest,
+  );
+  function fields(name) {
+    const declaration = file.statements.find(
+      (s) => ts.isTypeAliasDeclaration(s) && s.name.text === name,
+    );
+    assert(declaration && ts.isTypeLiteralNode(declaration.type));
+    return declaration.type.members
+      .map((field) => {
+        assert(ts.isPropertySignature(field) && !field.questionToken);
+        return field.name.text;
+      })
+      .sort();
+  }
+  assert.deepEqual(fields("Session"), [
+    "displayName",
+    "expiresAt",
+    "id",
+    "moderator",
+  ]);
+  assert.deepEqual(fields("Version"), [
+    "authorId",
+    "bytes",
+    "digest",
+    "id",
+    "license",
+    "state",
+    "version",
+  ]);
+});
+
+const namespace = "p0123456789abcdef0123456789abcde";
+const otherNamespace = "p0123456789abcdef0123456789abcdf";
+const communityDigest =
+  "11300bdfe22361a92cfa9e7ebb9444fd61792ca1a479a2f1c18914130da5387c";
+
+function communityGraph(owner) {
+  return { ...graph, meta: { ...graph.meta, id: `user/${owner}/monitor` } };
+}
+
+test("community namespaces preserve legacy V1 bytes and bind exact package IDs", async () => {
+  for (const [source, length, hash] of [
+    [
+      graph,
+      605,
+      "7b453fd9d34028e5595571bb9f6b65e90294f05ad9e7cf31a5ec39f272e1ef97",
+    ],
+    [communityGraph(namespace), 630, communityDigest],
+    [
+      communityGraph(otherNamespace),
+      630,
+      "70b50dca54c8c6e01b7fc7842a4882c914e572b9c831fb53490d26cd1791e1e2",
+    ],
+  ]) {
+    const bytes = await pack(source);
+    assert.equal(bytes.length, length);
+    assert.equal((await digest(bytes)).toHex(), hash);
+    assert.deepEqual(await unpack(bytes), source);
+    assert.equal(route("/programs/" + source.meta.id), "gallery");
+  }
+  await assert.rejects(pack(communityGraph(namespace + "0")), /FORMAT/);
+});
+
+// Synthetic public-link consumer for newly issued community IDs. G owns the
+// actual rights decision. Neither the public DTO nor the caller can grant it.
+test("community links reject invisible metadata, mismatched authors and stale bytes", async () => {
+  const source = communityGraph(namespace);
+  const { id, version, license } = source.meta;
+  const file = await pack(source);
+  const published = {
+    id,
+    version,
+    license,
+    authorId: namespace,
+    bytes: file.length,
+    digest: communityDigest,
+    state: "published",
+  };
+  const origin = "https://example.test";
+  const path = `/api/v1/programs/${encodeURIComponent(id)}/versions/${version}`;
+  const self = "00000000-0000-4000-8000-000000000001";
+  const internal = "00000000-0000-4000-8000-000000000002";
+  const env = { DB: {}, PROGRAMS: {} };
+  const strong = '"' + communityDigest + '"';
+  let record = published;
+  let body = file;
+  let tag = strong;
+  let visible = true;
+  let byteRequests = 0;
+  const api = dispatch({
+    identity: () =>
+      Response.json({
+        id: self,
+        displayName: "Example",
+        moderator: false,
+        expiresAt: "2030-01-01T00:00:00Z",
+      }),
+    "gallery-api": (req) => {
+      const pathname = new URL(req.url).pathname;
+      if (!visible) return new Response(null, { status: 404 });
+      if (pathname === path) return Response.json(record);
+      assert.equal(pathname, path + "/bytes");
+      byteRequests++;
+      return new Response(body, { headers: { ETag: tag } });
+    },
+  });
+  const get = (suffix) => api(new Request(origin + suffix), env);
+  const session = await (await get("/api/v1/session")).json();
+  assert.equal(session.id, self);
+  async function requireVisible(response, resource) {
+    if (response.status === 200) return;
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("ETag"), null);
+    assert.equal((await response.arrayBuffer()).byteLength, 0);
+    throw new Error("hidden " + resource);
+  }
+  async function resolve(afterMetadata = () => {}) {
+    const response = await get(path);
+    await requireVisible(response, "metadata");
+    const row = await response.json();
+    assert.equal(row.state, "published", "visibility");
+    assert.equal(row.id, id, "requested ID");
+    assert.equal(row.version, version, "requested version");
+    assert.equal(row.authorId, id.split("/")[1], "public namespace");
+    afterMetadata();
+    const data = await get(path + "/bytes");
+    await requireVisible(data, "bytes");
+    assert.equal(data.headers.get("ETag"), '"' + row.digest + '"', "ETag");
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    assert.equal(bytes.length, row.bytes);
+    assert.equal((await digest(bytes)).toHex(), row.digest, "digest");
+    const { meta } = await unpack(bytes);
+    assert.equal(meta.id, id, "decoded package ID");
+    assert.equal(meta.version, version, "decoded package version");
+    assert.equal(meta.license, row.license, "decoded package license");
+    return bytes;
+  }
+  assert.deepEqual(await resolve(), file);
+  for (const state of [
+    "draft",
+    "withdrawn",
+    "removed",
+    "deleted",
+    "unknown",
+    undefined,
+  ]) {
+    record = { ...published, state };
+    await assert.rejects(resolve(), /visibility/);
+  }
+  for (const authorId of [session.id, internal, otherNamespace, undefined]) {
+    record = { ...published, authorId };
+    await assert.rejects(resolve(), /public namespace/);
+  }
+  assert.equal(byteRequests, 1);
+  record = published;
+  for (const invalid of [communityDigest, "W/" + strong, strong + ", " + strong]) {
+    tag = invalid;
+    await assert.rejects(resolve(), /ETag/);
+  }
+  tag = '"' + file.slice(-32).toHex() + '"';
+  record = { ...published, digest: file.slice(-32).toHex() };
+  await assert.rejects(resolve(), /digest/);
+
+  // Keep the requested identity and license fixed. Match all transport
+  // fields to the actual replacement so only the inner checks can reject it.
+  async function serve(bytes) {
+    body = bytes;
+    const hash = (await digest(body)).toHex();
+    record = { ...published, bytes: body.length, digest: hash };
+    tag = '"' + hash + '"';
+  }
+  await serve(await pack(communityGraph(otherNamespace)));
+  await assert.rejects(resolve(), {
+    code: "ERR_ASSERTION",
+    message: /^decoded package ID\b/,
+  });
+
+  const relicensed = communityGraph(namespace);
+  relicensed.meta.license = "CC-BY-4.0";
+  await serve(await pack(relicensed));
+  await assert.rejects(resolve(), {
+    code: "ERR_ASSERTION",
+    message: /^decoded package license\b/,
+  });
+
+  const corrupt = file.slice();
+  corrupt[corrupt.length - 1] ^= 1;
+  await serve(corrupt);
+  await assert.rejects(resolve(), { message: "DIGEST" });
+
+  await serve(file);
+  assert.deepEqual(await resolve(), file);
+  // G withdraws access between the two reads. Reopening the same link must
+  // resolve again, even when an earlier snapshot had a valid ETag.
+  await assert.rejects(
+    resolve(() => {
+      visible = false;
+    }),
+    { message: "hidden bytes" },
+  );
+  await assert.rejects(resolve(), { message: "hidden metadata" });
+});
+
 // Contract model only. The fixed entries below are synthetic, never release data.
 async function syntheticFactory(id = "001", version = "1.0.0") {
   const body = await pack({ ...graph, meta: { ...graph.meta, id, version } });
