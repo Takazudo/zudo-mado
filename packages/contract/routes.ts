@@ -21,11 +21,14 @@ export type Launch = {
   digest: string;
   bytes: Uint8Array;
 };
+/** Completion releases exclusive resources. See contracts/api.md. */
+export type Dispose = () => void | Promise<void>;
 export type Page = (
   root: HTMLElement,
   url: URL,
-  launch?: Launch,
-) => Promise<() => void>;
+  launch: Launch | undefined,
+  signal: AbortSignal,
+) => Promise<Dispose>;
 export type Pages = Partial<
   Record<"site" | "gallery" | "device" | "studio", Page>
 >;
@@ -39,6 +42,7 @@ export type Failure = {
   };
 };
 export type Session = {
+  /** Stable self-only account alias. Never use as a session key, author ID or ownership proof. */
   id: string;
   displayName: string;
   moderator: boolean;
@@ -47,6 +51,7 @@ export type Session = {
 export type Version = {
   id: string;
   version: string;
+  /** Community records expose the public owner segment of id. Factory attribution is separate. */
   authorId: string;
   license: string;
   digest: string;
