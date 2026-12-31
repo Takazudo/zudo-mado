@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { serve } from "../../apps/studio/local.mjs";
+import { example } from "../../sdk/example.mjs";
 import { compile } from "../../sdk/index.mjs";
 import { tone } from "../../apps/studio/engine.mjs";
 import { dir, midiTrace, sendGraph } from "./engine.test.mjs";
@@ -414,3 +415,170 @@ async function reviewCases(p, rate) {
   await p.click("#stop");
   await p.waitForFunction(() => ac.state === "closed");
 }
+
+test("delayed File reads respect removal, program, slot, stereo selection and retirement", async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const server = await serve(dir);
+  t.after(() => server.close());
+  const page = await browser.newPage({ locale: "ja" });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://127.0.0.1:" + server.address().port + "/studio");
+  await page.waitForSelector("#hash");
+  // Two different works deliberately declare the same filenames.
+  for (const [i, name] of ["first", "second"].entries()) {
+    const graph = example();
+    graph.meta.id = "user/example/" + name;
+    graph.meta.slots = [
+      { name: "tone.wav", fallback: "sine" },
+      { name: "other.wav", fallback: "noise" },
+    ];
+    await page.setInputFiles("#program", {
+      name: name + ".mado",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(await compile(graph)),
+    });
+    await page.waitForFunction(
+      (n) => document.querySelector("#slots").selectedIndex === n,
+      i + 1,
+    );
+  }
+  await page.selectOption("#slots", "1");
+  await page.click("#cue");
+  await page.click("#load");
+  await page.evaluate(() => {
+    window.writes = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (data, ...rest) {
+      if ("asset" in data) writes.push([data.slot, data.asset?.[44] ?? null]);
+      if (data.file) writes.push(["file", data.file[44]]);
+      return post.call(this, data, ...rest);
+    };
+  });
+  await page.click("#start");
+  await page.waitForFunction(() =>
+    document.querySelector("[role=status]").textContent.includes("再生中"),
+  );
+  const result = await page.evaluate(async () => {
+    const { tone } = await import("/apps/studio/engine.mjs");
+    const $ = (s) => document.querySelector(s);
+    const select = (s, value) => {
+      $(s).value = value;
+      $(s).dispatchEvent(new Event("change"));
+    };
+    // Gate only the selected File, keeping real DOM events, validation and worker delivery.
+    function defer(input, tag, name = "tone.wav") {
+      const bytes = tone();
+      bytes[44] = tag;
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], name, { type: "audio/wav" }));
+      input.files = transfer.files;
+      const file = input.files[0],
+        read = file.arrayBuffer.bind(file);
+      const gate = Promise.withResolvers();
+      let started = false;
+      file.arrayBuffer = () => {
+        started = true;
+        return gate.promise;
+      };
+      input.dispatchEvent(new Event("change"));
+      if (!started) throw Error("read did not start");
+      return async (fail = false) => {
+        if (fail) gate.reject(Error("obsolete read"));
+        else gate.resolve(await read());
+        await new Promise((done) => setTimeout(done, 0));
+      };
+    }
+    const sample = (tag, name) => defer($("#wav"), tag, name);
+    const state = {};
+    const good = sample(1);
+    await good();
+    state.normal = $("#usb").textContent;
+    const removed = sample(2);
+    $("#remove").click();
+    await removed();
+    state.removed = $("#usb").textContent;
+    const slot = sample(3);
+    select("#assets", "1");
+    select("#assets", "0");
+    await slot();
+    const mock = sample(4);
+    $("#mock").click();
+    await mock();
+    const old = sample(5),
+      newest = sample(6);
+    await newest();
+    await old();
+    const invalid = sample(7, "wrong.wav");
+    await invalid();
+    state.wrongName = $("[role=status]").textContent;
+    const stereo = defer($("#file"), 8);
+    select("#source", "probe");
+    await stereo();
+    state.stereo = $("#source").value;
+    const slow = defer($("#file"), 9),
+      fast = defer($("#file"), 10);
+    await fast();
+    await slow();
+    state.file = $("#source").value;
+    const obsolete = sample(11);
+    $("#remove").click();
+    $("#cue").click();
+    const status = $("[role=status]").textContent;
+    await obsolete(true);
+    state.errorIgnored = $("[role=status]").textContent === status;
+    const switched = sample(12);
+    select("#slots", "2");
+    $("#cue").click();
+    $("#load").click();
+    await switched();
+    state.switched = $("#usb").textContent;
+    state.program = $("#title").textContent.includes("user/example/second");
+    // Disposal must wait for a pending read without allowing it to publish.
+    const { local } = await import("/apps/studio/author.mjs");
+    const root = document.createElement("div"),
+      controller = new AbortController();
+    const dispose = await local(root, controller.signal);
+    const box = root.firstElementChild;
+    const retired = defer(box.querySelector("#wav"), 13);
+    controller.abort();
+    let done = false;
+    const unloading = dispose().then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    state.pending = !done;
+    await retired();
+    await unloading;
+    state.retired = box.querySelector("#usb").textContent;
+    return state;
+  });
+  await page.click("#start");
+  await page.waitForFunction(() =>
+    document.querySelector("[role=status]").textContent.includes("再生中"),
+  );
+  const writes = await page.evaluate(() => window.writes);
+  await page.click("#stop");
+  console.log("Delayed File outcomes", JSON.stringify({ result, writes }));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(result, {
+    normal: "USB 接続",
+    removed: "USB 抜去 ・ ASSET",
+    wrongName: "ASSET",
+    stereo: "probe",
+    file: "file",
+    errorIgnored: true,
+    switched: "USB 未接続",
+    program: true,
+    pending: true,
+    retired: "USB 未接続",
+  });
+  assert.deepEqual(writes, [
+    [0, 1],
+    [0, null],
+    [0, 0],
+    [0, 6],
+    ["file", 10],
+    [0, null],
+    ["file", 10],
+  ]);
+});
