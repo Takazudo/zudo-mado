@@ -24,6 +24,10 @@ Power-up and faults select physical analog THRU. Only local explicit opt-in sele
 
 [Schema](graph.schema.json) is closed. [Example](example.json), [records](operators.json), [golden and negative bytes](vectors.json) and [catalog requirements](catalog.tsv) are public. Only a trusted factory build may claim 001…100. Gallery IDs use user/owner/slug with authenticated owner. Require provenance, attribution, redistribution rights and a license identifier. Bundle manifest.json (meta), graph.json (whole schema), README.ja.md, patch.json (editable patch source), preview.png, examples/trace.json, program.mado and a SHA-256 inventory together for authors. Only program.mado crosses the program endpoint. Assets remain external. Reject executable extensions, embedded scripts, URLs as input sources, unknown opcodes and undeclared fields. Treat prose as escaped data. Never evaluate uploads. Recompile and byte-compare before publish.
 
+For new community IDs, the [gallery](api.md#community-identity-and-ownership) assigns the public owner segment before upload. It is exactly 32 ASCII characters, `p` followed by 31 lowercase hexadecimal digits. The segment in `meta.id` must match the assigned namespace, program ID and `Version.authorId`. The author credit in `meta.author` is independent of ownership. Never substitute a private account ID.
+
+This issuance rule leaves the V1 schema and decoder unchanged. Existing packages such as `user/example/monitor` keep their original bytes and digest. Neither valid syntax nor an apparent namespace match assigns a legacy work to an account. Verify ownership, provenance, rights and collisions separately before any explicit migration. Never rewrite an old ID, redirect it to another author's work or override withdrawal. Factory IDs remain reserved.
+
 |Byte offset|Field|
 |---|---|
 |0|ASCII MADO, u8 major 1, u8 minor 0|
