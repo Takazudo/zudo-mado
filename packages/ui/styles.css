@@ -1,0 +1,122 @@
+.mado {
+  & body,
+  & h1,
+  & h2,
+  & p,
+  & figure {
+    margin: 0;
+  }
+  & * {
+    box-sizing: border-box;
+  }
+  & [hidden] {
+    display: none !important;
+  }
+  & :focus-visible {
+    outline: 0.15rem solid var(--focus);
+    outline-offset: 0.15rem;
+  }
+  & main:focus {
+    outline: none;
+  }
+  & :where(input, button, select, a) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--item);
+    font: inherit;
+    color: inherit;
+    min-height: max(var(--control), var(--touch));
+    min-width: max(var(--touch), var(--control));
+    max-width: 100%;
+  }
+  & :where(input, button, select, .primary) {
+    border: 1px solid var(--field);
+    border-radius: 4px;
+    background: var(--paper);
+    padding: 0 0.8em;
+  }
+  & :where(a, button, select) {
+    cursor: pointer;
+    transition: background-color 0.14s;
+  }
+  & a {
+    text-underline-offset: 0.25em;
+    text-decoration-color: var(--field);
+  }
+  & :is(a, button):hover {
+    background: var(--panel);
+  }
+  & .primary {
+    background: var(--accent);
+    color: var(--on-accent);
+    text-decoration: none;
+    border-color: transparent;
+  }
+  & .primary:hover {
+    background: var(--hover);
+  }
+  & button:disabled {
+    cursor: progress;
+    opacity: 0.75;
+  }
+  & .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--group);
+    min-height: max(var(--row), var(--touch));
+  }
+  & .spread {
+    justify-content: space-between;
+  }
+  & .stack,
+  & form,
+  & form label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--group);
+  }
+  & .panel {
+    background: var(--panel);
+    padding: var(--inset);
+  }
+  & .notice {
+    display: flex;
+    align-items: center;
+    gap: var(--item);
+    padding: var(--inset);
+    background: var(--warning-bg);
+    color: var(--warning);
+  }
+  & [role="alert"] {
+    background: var(--error-bg);
+    color: var(--error);
+    padding: var(--inset);
+  }
+  & svg {
+    width: 1.2em;
+    height: 1.2em;
+    fill: currentColor;
+    flex: none;
+  }
+  & dialog {
+    color: var(--ink);
+    background: var(--paper);
+    width: min(25rem, 100% - 2rem);
+    padding: 1.5rem;
+    border: 1px solid var(--field);
+  }
+  & dialog button {
+    margin-top: var(--group);
+  }
+  & dialog::backdrop {
+    background: rgb(0 0 0/0.45);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & * {
+      transition: none;
+      animation: none;
+    }
+  }
+}

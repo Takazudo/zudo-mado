@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ja" class="mado">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      try {
+        const t = localStorage.getItem("mado-theme");
+        if (["light", "dark", "system"].includes(t))
+          document.documentElement.dataset.theme = t;
+      } catch {}
+    </script>
+    <title>MADO | 光を奏でるモジュール</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/192.png" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap row spread">
+        <a class="brand" href="/"><span></span>MADO</a>
+        <label
+          >配色
+          <select id="theme">
+            <option value="system">自動</option>
+            <option value="light">ライト</option>
+            <option value="dark">ダーク</option>
+          </select></label
+        >
+        <nav class="row" aria-label="メイン">
+          <a href="/programs">作品</a><a href="/studio">スタジオ</a
+          ><a href="/device">実機</a><a href="/account">アカウント</a>
+        </nav>
+      </div>
+    </header>
+    <div class="wrap">
+      <p id="connection" role="status"></p>
+      <main tabindex="-1">
+        <p id="file" hidden>ローカルサーバーから開いてください。</p>
+        <script>
+          if (location.protocol === "file:")
+            document.getElementById("file").hidden = false;
+        </script>
+        <noscript>操作には JavaScript が必要です。</noscript>
+      </main>
+      <footer class="row spread">
+        <nav class="row" aria-label="制作">
+          <a href="/publish">作品を公開</a
+          ><a href="https://zudo-mado-doc.zudolab.dev/">取扱説明書・SDK</a>
+        </nav>
+        <span>40HP　/　USB-PD</span>
+      </footer>
+    </div>
+    <script type="module" src="./entry.ts"></script>
+  </body>
+</html>
