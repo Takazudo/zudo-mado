@@ -5,6 +5,7 @@ import {
   prepareDraft,
   transition,
   checkPair,
+  checkId,
   requireValue,
 } from "./version.mjs";
 import { versionReader } from "./read.mjs";
@@ -31,7 +32,12 @@ const ready = async (check) =>
 
 // Frozen permissions can only narrow. Both the requested and mandatory
 // distribution surfaces must still match the independently reviewed facts.
-const readable = `SELECT v.*,p.name AS authorId,p.license,r.status,c.owner AS ownerId,
+const permitted = `, permitted AS (
+   SELECT e.* FROM gallery_eligible e JOIN gallery_frozen f USING(id,version,surface,revision)
+ )`;
+const readable = (
+  programOnly = false,
+) => `SELECT v.*,p.name AS authorId,p.license,r.status,c.owner AS ownerId,
  (SELECT ownerId FROM actor) AS viewerId,e.revision,k.revision AS requiredRevision
  FROM gallery_version v JOIN gallery_program p USING(id)
  JOIN gallery_reservation r ON r.name=p.name
@@ -41,7 +47,7 @@ const readable = `SELECT v.*,p.name AS authorId,p.license,r.status,c.owner AS ow
  LEFT JOIN gallery_visible live USING(id,version)
  LEFT JOIN permitted e ON e.id=v.id AND e.version=v.version AND e.surface=?
  LEFT JOIN permitted k ON k.id=v.id AND k.version=v.version AND k.surface=e.requiredSurface
- WHERE v.id=? AND v.version=? AND NOT EXISTS(
+ WHERE v.id=? ${programOnly ? "" : "AND v.version=?"} AND NOT EXISTS(
    SELECT 1 FROM gallery_stop WHERE scope IN (p.name,v.id) AND version IN ('',v.version))
  AND (
  (r.status='active' AND o.state='active' AND
@@ -84,9 +90,7 @@ export function gallery(
         await ready(reconciled);
         const row = await query(
           proof,
-          `, permitted AS (
-         SELECT e.* FROM gallery_eligible e JOIN gallery_frozen f USING(id,version,surface,revision)
-       ) ${readable}`,
+          permitted + readable(),
           surface,
           id,
           version,
@@ -169,7 +173,8 @@ export function gallery(
           data.license.length <= 128,
       );
     } else {
-      checkPair(data.id, upload ? "1.0.0" : data.version);
+      if (upload) checkId(data.id);
+      else checkPair(data.id, data.version);
       requireValue(data.id.startsWith("user/"), "FORBIDDEN");
     }
     const principal = await authorize(request, env);
@@ -187,11 +192,21 @@ export function gallery(
       fingerprint;
     if (!create) {
       if (actor.name !== data.id.split("/")[1]) {
-        const visible = await read(request, {
-          id: data.id,
-          version: upload ? "1.0.0" : data.version,
-        });
-        throw Error(visible.ok ? "FORBIDDEN" : "NOT_FOUND");
+        // Upload addresses the program. A transition addresses one exact version.
+        // Never use upload metadata to probe visibility or grant draft preview.
+        await ready(reconciled);
+        request.signal.throwIfAborted();
+        const visible = await query(
+          proof,
+          `${permitted}, visible AS (${readable(upload)})
+           SELECT (SELECT authorId FROM visible LIMIT 1) AS authorId FROM actor`,
+          "detail",
+          data.id,
+          ...(upload ? [] : [data.version]),
+          0,
+        ).first();
+        requireValue(visible, "SESSION");
+        throw Error(isName(visible.authorId) ? "FORBIDDEN" : "NOT_FOUND");
       }
       const subject = { ownerId: actor.ownerId, namespace: actor.name };
       const target = await query(

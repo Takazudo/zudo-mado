@@ -4,20 +4,9 @@ This is an isolated service boundary under [the API contract](../../contracts/ap
 
 ## Verification
 
-Run `corepack pnpm install --frozen-lockfile` and `node tools/check.mjs G` from the root. The extra cross-owner suite requires the reviewed identity implementation, migrations and test fixtures. Until those land, run it against a disposable assembly with the pinned identity commit already fetched. From the committed G checkout with the pinned Node on PATH:
+Run `corepack pnpm install --frozen-lockfile` and `node tools/check.mjs G` from the repository root. The standard G check imports the version, read and identity integration suites. To isolate the integration suite, run `node --test tests/gallery/identity.integration.mjs` on the same checkout.
 
-```sh
-set -eu
-a=b63f5627d3542114be068c90bb713953b6b96970
-test "$(git rev-parse "$a^{tree}")" = 3e34e20558b94293b0a078476369d1845d64fbad
-mkdir -p .build
-dir=$(mktemp -d .build/gallery-XXXXXXXX)
-git archive HEAD tools/local.mjs packages/contract contracts sdk/index.mjs services/gallery db/gallery tests/gallery | tar -x -C "$dir"
-git archive "$a" services/identity db/identity tests/identity | tar -x -C "$dir"
-(cd "$dir" && node --test tests/gallery/identity.integration.mjs)
-```
-
-The second suite uses isolated Miniflare D1, private R2 and the identity fixture mailbox. It applies identity migrations 0001 and 0002 first, then the gallery batch. Repetition must never backfill an unknown issuance history. The standalone G suite cannot certify this assembly. Include the integration suite in the normal owner entry when identity is present on the shared base.
+The integration suite uses isolated Miniflare D1, private R2 and the identity fixture mailbox. It applies identity migrations 0001 and 0002 first, then the gallery batch. Repetition must never backfill an unknown issuance history. Synthetic trigger faults check that aborted or ignored dependent writes roll back and that a retry with the same key succeeds after the fault is removed.
 
 ## Trust boundaries
 

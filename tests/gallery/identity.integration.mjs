@@ -541,3 +541,111 @@ test("exact version, program and namespace stops override every projected surfac
   for (const surface of surfaces)
     assert.equal((await read(b, surface)).status, 404);
 });
+
+test("non-owner upload checks program visibility, transitions check the exact version", async (t) => {
+  const { service, signup, create, draft, change, count } = await setup(t);
+  const other = await signup(second);
+  const { id } = await create();
+  const input = await upload({ id, version: "1.0.2" });
+  const post = () => service().write(request(other), "upload", { id, input });
+  await assert.rejects(post(), /NOT_FOUND/);
+  const row = await draft("1.0.1");
+  await assert.rejects(post(), /NOT_FOUND/);
+  await change(row);
+  await assert.rejects(post(), /FORBIDDEN/);
+  const hidden = await draft();
+  await assert.rejects(
+    service().write(request(other), "publish", hidden),
+    /NOT_FOUND/,
+  );
+  await assert.rejects(
+    service().write(request(other), "withdraw", row),
+    /FORBIDDEN/,
+  );
+  await change(row, "withdraw");
+  await assert.rejects(post(), /NOT_FOUND/);
+  assert.equal(await count("gallery_receipt"), 5);
+});
+
+for (const [action, table] of [
+  ["INSERT", "gallery_program"],
+  ["INSERT", "gallery_source"],
+  ["INSERT", "gallery_stop"],
+  ["DELETE", "gallery_evidence"],
+]) {
+  test("dependent write rollback and retry: " + table, async (t) => {
+    const { db, user, create, service, draft, change, call, count } =
+      await setup(t);
+    const key = crypto.randomUUID();
+    let run;
+    if (table === "gallery_program") {
+      run = () => create("monitor", user, key);
+    } else {
+      const { id } = await create();
+      if (table === "gallery_source") {
+        const input = await upload({ id });
+        run = () =>
+          service().write(request(user, key), "upload", { id, input });
+      } else {
+        const row = await draft();
+        await change(row);
+        if (table === "gallery_stop") {
+          run = () => change(row, "withdraw", key);
+        } else {
+          await evidence(db, row, "detail", { decision: "denied" });
+          run = async () =>
+            (
+              await call("account", null, {
+                method: "DELETE",
+                cookie: user.cookie,
+                key,
+              })
+            ).status;
+        }
+      }
+    }
+    const tables = [
+      "gallery_program",
+      "gallery_source",
+      "gallery_version",
+      "gallery_receipt",
+      "gallery_stop",
+      "gallery_evidence",
+      "gallery_frozen",
+      "gallery_issue",
+      "gallery_binding",
+      "gallery_reservation",
+      "identity_owner",
+    ];
+    const snapshot = async () =>
+      (
+        await db.batch(
+          tables.map((name) => db.prepare("SELECT * FROM " + name)),
+        )
+      ).map((result) => result.results);
+    const before = await snapshot();
+    for (const fault of ["ABORT,'fault'", "IGNORE"]) {
+      await db
+        .prepare(
+          `CREATE TRIGGER fault BEFORE ${action} ON ${table} BEGIN SELECT RAISE(${fault}); END`,
+        )
+        .run();
+      if (action === "DELETE") assert.equal(await run(), 503);
+      else await assert.rejects(run(), /fault|incomplete/);
+      assert.deepEqual(await snapshot(), before);
+      await db.prepare("DROP TRIGGER fault").run();
+    }
+    const result = await run();
+    if (action === "DELETE") {
+      assert.equal(result, 204);
+      assert.equal(await count(table), 0);
+      assert.equal(await count("gallery_binding"), 0);
+    } else {
+      assert.equal(result.id, "user/" + P + "/monitor");
+      assert.equal(await count(table), 1);
+      const committed = await snapshot();
+      assert.deepEqual(await run(), result);
+      assert.deepEqual(await snapshot(), committed);
+    }
+  });
+}

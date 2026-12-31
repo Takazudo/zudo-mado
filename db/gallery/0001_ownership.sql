@@ -18,6 +18,7 @@ CREATE TRIGGER IF NOT EXISTS gallery_enroll AFTER INSERT ON identity_owner
 WHEN NEW.state='active'
 BEGIN
   INSERT INTO gallery_issue VALUES(NEW.id,'N');
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'incomplete enrollment') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS gallery_no_reuse BEFORE INSERT ON gallery_reservation
@@ -96,6 +97,7 @@ CREATE TRIGGER IF NOT EXISTS gallery_withdraw AFTER UPDATE ON gallery_version
 WHEN NEW.state IN ('withdrawn','removed')
 BEGIN
   INSERT INTO gallery_stop VALUES(NEW.id,NEW.version);
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'incomplete stop') END;
 END;
 
 CREATE VIEW IF NOT EXISTS gallery_visible AS
@@ -165,6 +167,12 @@ BEGIN
     (SELECT id FROM gallery_program JOIN gallery_binding USING(name) WHERE owner=NEW.id)
     AND NOT EXISTS(SELECT 1 FROM gallery_frozen f WHERE f.id=gallery_evidence.id
       AND f.version=gallery_evidence.version AND f.surface=gallery_evidence.surface);
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM gallery_evidence e JOIN gallery_program p USING(id)
+    JOIN gallery_binding b USING(name) WHERE b.owner=NEW.id
+      AND NOT EXISTS(SELECT 1 FROM gallery_frozen f WHERE f.id=e.id
+        AND f.version=e.version AND f.surface=e.surface AND f.revision=e.revision))
+    THEN RAISE(ABORT,'incomplete evidence deletion') END;
   DELETE FROM gallery_source WHERE id IN
     (SELECT id FROM gallery_program JOIN gallery_binding USING(name) WHERE owner=NEW.id);
   DELETE FROM gallery_version WHERE state='draft' AND id IN
@@ -206,15 +214,19 @@ BEGIN
   SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM gallery_consistent
     WHERE owner=NEW.owner AND name=NEW.name) THEN RAISE(ABORT,'binding failed') END;
   INSERT INTO gallery_program VALUES(NEW.id,NEW.name,NEW.license);
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'incomplete program') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS gallery_upload AFTER INSERT ON gallery_receipt
 WHEN NEW.operation='upload'
 BEGIN
   INSERT INTO gallery_version VALUES(NEW.id,NEW.version,NEW.digest,NEW.bytes,'draft');
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'incomplete version') END;
   INSERT INTO gallery_source VALUES(NEW.id,NEW.version,NEW.source);
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'incomplete source') END;
   UPDATE gallery_receipt SET source=NULL WHERE owner=NEW.owner AND operation=NEW.operation
     AND resource=NEW.resource AND key=NEW.key;
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'incomplete receipt cleanup') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS gallery_change AFTER INSERT ON gallery_receipt

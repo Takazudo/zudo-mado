@@ -10,8 +10,12 @@ export function requireValue(condition, code = "INVALID") {
   if (!condition) throw Error(code);
 }
 
-export function checkPair(id, version) {
+export function checkId(id) {
   requireValue(typeof id === "string" && idPattern.test(id));
+}
+
+export function checkPair(id, version) {
+  checkId(id);
   requireValue(typeof version === "string" && versionPattern.test(version));
 }
 
