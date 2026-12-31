@@ -20,7 +20,7 @@ export function mount(root, entry, signal, runtime, author) {
  <section class="wide"><div class="row"><h2>03　シーケンサー　120 BPM</h2><button id="play">開始</button><button id="pause">演奏停止</button><button id="clear">クリア</button></div><div class="pattern"></div></section>
  <section><h2>04　作品と仮想 USB</h2><div id="imports"></div>
  <div class="row"><select id="slots" aria-label="作品スロット"></select><button id="cue">キュー</button><button id="load">切替</button></div>
- <div class="row"><select aria-label="素材スロット" id="assets"></select><button id="mock">合成 WAV</button><button id="remove">抜去</button></div><label>素材 WAV <input id="wav" type="file" accept=".wav"></label><p id="usb">USB 未接続</p></section>
+ <div class="row"><select aria-label="素材スロット" id="assets"></select><button id="mock">合成 WAV</button><button id="remove">抜去</button></div><label>素材 WAV <input id="wav" type="file" accept=".wav"></label><p id="usb"><span id="usb-state"></span><span id="asset-warning"></span></p></section>
  <section><h2>05　MIDI</h2><button id="note">仮想ノート C4</button> <button id="access">MIDI を許可</button><p id="info"></p>
  <div class="row"><select aria-label="入力ポート" id="in"><option value="">入力なし</option></select><select aria-label="チャンネル" id="channel"></select></div>
  <div class="row"><select aria-label="出力ポート" id="out"><option value="">出力なし</option></select><button id="enable">出力を有効化</button></div></section>`;
@@ -131,7 +131,9 @@ export function mount(root, entry, signal, runtime, author) {
       }
       return;
     }
-    if (d.warning && d.warning !== "OK") $("#usb").textContent = d.warning;
+    // K can acknowledge detach asynchronously. Warnings must not replace USB state.
+    if (d.warning && d.warning !== "OK")
+      $("#asset-warning").textContent = " ・ " + d.warning;
     if (!d.frame) return;
     for (let i = 0; i < 2048; i++) {
       const v = d.frame[i],
@@ -366,7 +368,8 @@ export function mount(root, entry, signal, runtime, author) {
     );
     if (!entry.meta.slots.length)
       $("#assets").add(new Option("仮想ボリュームのみ", "0"));
-    $("#usb").textContent = "USB 未接続";
+    $("#usb-state").textContent = "USB 未接続";
+    $("#asset-warning").textContent = "";
   }
   display();
   $("#slots").add(new Option(entry.meta.title, 0));
@@ -458,11 +461,12 @@ export function mount(root, entry, signal, runtime, author) {
       assets.set(slot, asset);
     } else assets.delete(slot);
     if (declared) send({ asset, slot });
-    $("#usb").textContent = asset
+    $("#usb-state").textContent = asset
       ? declared
         ? "USB 接続"
         : "USB 接続 ・ 作品の素材指定なし"
-      : "USB 抜去 ・ ASSET";
+      : "USB 抜去";
+    $("#asset-warning").textContent = asset ? "" : " ・ ASSET";
   }
   const cancelSample = read("#wav", 1048576, attach);
   $("#assets").onchange = cancelSample;

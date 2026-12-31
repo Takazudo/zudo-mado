@@ -453,9 +453,18 @@ test("delayed File reads respect removal, program, slot, stereo selection and re
   await page.click("#load");
   await page.evaluate(() => {
     window.writes = [];
+    window.detached = Promise.withResolvers();
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (data, ...rest) {
       if ("asset" in data) writes.push([data.slot, data.asset?.[44] ?? null]);
+      if (data.asset === null) {
+        const ack = ({ data }) => {
+          if (data.warning !== "ASSET") return;
+          this.removeEventListener("message", ack);
+          window.detached.resolve();
+        };
+        this.addEventListener("message", ack);
+      }
       if (data.file) writes.push(["file", data.file[44]]);
       return post.call(this, data, ...rest);
     };
@@ -502,6 +511,12 @@ test("delayed File reads respect removal, program, slot, stereo selection and re
     const removed = sample(2);
     $("#remove").click();
     await removed();
+    await Promise.race([
+      window.detached.promise,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(Error("missing K detach warning")), 5000),
+      ),
+    ]);
     state.removed = $("#usb").textContent;
     const slot = sample(3);
     select("#assets", "1");
