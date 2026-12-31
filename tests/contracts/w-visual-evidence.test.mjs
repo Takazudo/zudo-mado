@@ -186,6 +186,28 @@ function synthetic({ width, height, input, theme }) {
     routes: {},
     account: {},
   };
+  // Measured paths from the pinned fixture and the W account panel.
+  const body = "html:nth-child(1) > body:nth-child(2) > ";
+  const header =
+    body +
+    "header:nth-child(1) > div:nth-child(1) > div:nth-child(2) > button:nth-child(2)";
+  const main = body + "main:nth-child(2) > ";
+  const login = { ...el(), selector: header };
+  for (const key of ["member", "logout"]) {
+    const state = w.fixtureStates[key];
+    state.controls = [login];
+    state.fields[key === "member" ? "logout" : "login"] = login;
+    state.fields.membership = {
+      ...el("span"),
+      selector:
+        main +
+        "div:nth-child(3) > article:nth-child(2) > div:nth-child(2) > span:nth-child(2)",
+    };
+    state.fields.announcement = {
+      ...el("p"),
+      selector: main + "p:nth-child(6)",
+    };
+  }
   for (const path of [
     "/account",
     "/publish",
@@ -199,7 +221,20 @@ function synthetic({ width, height, input, theme }) {
     nickname = el("input", "nickname"),
     code = el("input", "one-time-code");
   function account(focus, inputs, errors = []) {
-    return snap({ panel: ".account .panel" }, focus, false, inputs, errors);
+    const s = snap({ panel: ".account .panel" }, focus, false, inputs, errors);
+    const panel =
+      body +
+      "div:nth-child(2) > main:nth-child(2) > section:nth-child(1) > div:nth-child(3)";
+    s.fields.panel = { ...el("div"), selector: panel };
+    if (!inputs.length) {
+      s.focus = {
+        ...el(),
+        type: "button",
+        selector: panel + " > button:nth-child(2)",
+      };
+      s.controls = [login, s.focus];
+    }
+    return s;
   }
   w.account.visitor = account(email, [email]);
   for (const mode of ["register", "login"]) {
@@ -384,3 +419,54 @@ test("bind the live F and W PRs and exact job attempt before sealing", () => {
     assert.throws(() => bindRun(f, run, (k) => d[k]));
   }
 });
+
+for (const [name, change] of Object.entries({
+  "detached logout measurement": (w) =>
+    (w.account["login-member"].focus.rect.x = 90000),
+  "header focus instead of logout": (w) => {
+    const s = w.account["register-member"];
+    s.focus = s.controls[0];
+  },
+  "missing F member controls": (w) => (w.fixtureStates.member.controls = []),
+  "missing F logout controls": (w) => (w.fixtureStates.logout.controls = []),
+  "nonexistent notification button": (w) => {
+    const a = w.fixtureStates.member.fields.announcement;
+    a.selector = "button:nth-child(99)";
+    a.tag = "button";
+    a.rect.height = 0;
+  },
+  "empty announcement": (w) =>
+    (w.fixtureStates.logout.fields.announcement.rect.height = 0),
+  "missing state geometry": (w) =>
+    (w.fixtureStates.member.fields.membership.rect.width = 0),
+  "incorrect membership path in both states": (w) => {
+    for (const k of ["member", "logout"])
+      w.fixtureStates[k].fields.membership.selector = "span:nth-child(1)";
+  },
+  "mismatched F login control": (w) =>
+    w.fixtureStates.logout.fields.login.rect.x++,
+  "ambiguous panel action": (w) => {
+    const s = w.account["login-member"];
+    s.controls.push(s.focus);
+  },
+  "wrong W language": (w) => (w.home.environment.lang = "en"),
+  "wrong F language": (w) => (w.fixtureStates.member.environment.lang = "en"),
+  "wrong reference language": (_, r) =>
+    (r["tokens/"].raw.environment.lang = "en"),
+  "wrong Nested language": (_, r) => (r.nested.raw.environment.lang = "en"),
+}))
+  test("reject " + name + " across 16 conditions", () => {
+    const accepted = [];
+    for (const c of conditions) {
+      const [w, r] = synthetic(c);
+      assert.equal(pair(w, r, c), 34);
+      change(w, r);
+      try {
+        pair(w, r, c);
+        accepted.push(c.prefix);
+      } catch (e) {
+        assert.equal(e.code, "ERR_ASSERTION");
+      }
+    }
+    assert.deepEqual(accepted, []);
+  });

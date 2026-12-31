@@ -236,10 +236,41 @@ function style(row, e) {
     ],
   );
 }
+function measuredControl(s, e) {
+  eq(
+    s.controls.filter((c) => c.selector === e.selector),
+    [e],
+  );
+  assert(e.rect.height > 0 && e.rect.width > 0);
+}
 function focused(s, e) {
   eq(s.focus, e);
-  assert(e.rect.height > 0 && e.rect.width > 0);
-  assert(s.controls.some((c) => c.selector === e.selector));
+  measuredControl(s, e);
+}
+
+// W snapshot() counts element siblings only. Pin roles to the reviewed
+// design/index.html structure, without requiring the same geometry after a toggle.
+const body = "html:nth-child(1) > body:nth-child(2) > ";
+const fixtureMain = body + "main:nth-child(2) > ";
+function fixtureMembership(s, key) {
+  const action = s.fields[key];
+  eq(
+    action.selector,
+    body +
+      "header:nth-child(1) > div:nth-child(1) > div:nth-child(2) > button:nth-child(2)",
+  );
+  measuredControl(s, action);
+  for (const [node, path] of [
+    [
+      s.fields.membership,
+      "div:nth-child(3) > article:nth-child(2) > div:nth-child(2) > span:nth-child(2)",
+    ],
+    [s.fields.announcement, "p:nth-child(6)"],
+  ]) {
+    eq(node.selector, fixtureMain + path);
+    assert(node.rect.width > 0 && node.rect.height > 0);
+    assert(!s.controls.some((c) => c.selector === node.selector));
+  }
 }
 export function pair(w, r, c) {
   const { width, height, theme, input } = c,
@@ -251,11 +282,10 @@ export function pair(w, r, c) {
       s,
       "environment overflow focus controls inputs errors dialog selectors fields",
     );
-    const { lang, scrollX, scrollY } = s.environment;
-    text(lang);
+    const { scrollX, scrollY } = s.environment;
     assert(Number.isFinite(scrollX) && Number.isFinite(scrollY));
     eq(s.environment, {
-      lang,
+      lang: "ja",
       scrollX,
       scrollY,
       dpr: 1,
@@ -356,8 +386,10 @@ export function pair(w, r, c) {
   for (const [s, key] of [
     [f.member, "logout"],
     [f.logout, "login"],
-  ])
+  ]) {
     snap(s, { [key]: "#login", membership: "#state", announcement: "#status" });
+    fixtureMembership(s, key);
+  }
   keys(w.routes, routes);
   for (const path of routes) snap(w.routes[path], { heading: "h1" });
   keys(w.account, account);
@@ -379,8 +411,19 @@ export function pair(w, r, c) {
             : ["email"],
     );
     if (member) {
-      eq(s.focus.tag, "button");
-      focused(s, s.focus);
+      // account.ts member() replaces the panel with h2, text and logout.
+      const panel = s.fields.panel.selector;
+      eq(
+        panel,
+        body +
+          "div:nth-child(2) > main:nth-child(2) > section:nth-child(1) > div:nth-child(3)",
+      );
+      const buttons = s.controls.filter(
+        (c) => c.tag === "button" && c.selector.startsWith(panel + " > "),
+      );
+      eq(buttons.length, 1);
+      eq(buttons[0].selector, panel + " > button:nth-child(2)");
+      focused(s, buttons[0]);
     } else focused(s, s.inputs[key === "register" ? 1 : 0]);
   }
   eq(w.account.visitor.focus.rect.height, touch ? 44 : 36);
