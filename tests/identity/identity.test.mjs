@@ -626,6 +626,8 @@ test("failed retirement rolls back all identity effects before retry", async (t)
     "session",
     "generation",
     "renewal",
+    "verify_result",
+    "renew_result",
     "challenge",
   ]) {
     assert.equal(
@@ -634,3 +636,147 @@ test("failed retirement rolls back all identity effects before retry", async (t)
     );
   }
 });
+
+test("silently skipped challenge deletion aborts retirement and preserves the other account", async (t) => {
+  const { db, call, signup, challenge } = await fixture(t);
+  const a = await signup();
+  const b = await signup(second, "ミドリ");
+  const erase = () =>
+    call("account", null, { method: "DELETE", cookie: a.cookie });
+  assert.equal(
+    (await call("session/renew", {}, { cookie: a.cookie })).status,
+    200,
+  );
+  await db.prepare("UPDATE identity_challenge SET created=created-61000").run();
+  await challenge(first);
+  const tables = [
+    "user",
+    "session",
+    "subject",
+    "generation",
+    "challenge",
+    "renewal",
+    "verify_result",
+    "renew_result",
+    "owner",
+    "audit",
+  ];
+  const snapshot = async () =>
+    Promise.all(
+      tables.map(
+        async (table) =>
+          (
+            await db
+              .prepare("SELECT * FROM identity_" + table + " ORDER BY rowid")
+              .all()
+          ).results,
+      ),
+    );
+  const before = await snapshot();
+  await db
+    .prepare(
+      "CREATE TRIGGER retain_pending BEFORE DELETE ON identity_challenge WHEN OLD.status='ready' BEGIN SELECT RAISE(IGNORE); END",
+    )
+    .run();
+  const failed = await erase();
+  assert.equal(failed.status, 503);
+  assert.equal(failed.headers.has("set-cookie"), false);
+  // Do not print even synthetic credentials in assertion output.
+  assert.ok(JSON.stringify(await snapshot()) === JSON.stringify(before));
+  assert.equal((await call("session", null, { cookie: a.cookie })).status, 200);
+  await db.prepare("DROP TRIGGER retain_pending").run();
+  await db
+    .prepare(
+      "CREATE TRIGGER abort_cleanup BEFORE DELETE ON identity_challenge BEGIN SELECT RAISE(ABORT,'cleanup failed'); END",
+    )
+    .run();
+  assert.equal((await erase()).status, 503);
+  assert.ok(JSON.stringify(await snapshot()) === JSON.stringify(before));
+  await db.prepare("DROP TRIGGER abort_cleanup").run();
+  assert.equal((await erase()).status, 204);
+  assert.equal((await call("session", null, { cookie: a.cookie })).status, 401);
+  assert.deepEqual(
+    await (await call("session", null, { cookie: b.cookie })).json(),
+    b.session,
+  );
+  assert.equal(
+    await db
+      .prepare("SELECT count(*) n FROM identity_challenge WHERE email=?")
+      .bind(first)
+      .first("n"),
+    0,
+  );
+  assert.equal(
+    await db
+      .prepare("SELECT count(*) n FROM identity_challenge WHERE email=?")
+      .bind(second)
+      .first("n"),
+    1,
+  );
+});
+
+for (const route of ["auth/verify", "session/renew"]) {
+  test(
+    route +
+      " replays the first authorized response after a profile change without a cookie",
+    async (t) => {
+      const { db, call, challenge } = await fixture(t);
+      const input = await challenge();
+      const key = crypto.randomUUID();
+      const verified = await call("auth/verify", input, { key });
+      const cookie = verified.headers.get("set-cookie").split(";")[0];
+      const session = await verified.json();
+      const renew = await call("session/renew", {}, { cookie, key });
+      assert.equal(renew.status, 200);
+      assert.ok(renew.headers.has("set-cookie"));
+      const renewed = await renew.json();
+      const edit = await call(
+        "account",
+        { displayName: "changed" },
+        { method: "PATCH", cookie },
+      );
+      assert.equal((await edit.json()).displayName, "changed");
+      const repeat = () =>
+        call(route, route === "auth/verify" ? input : {}, { cookie, key });
+      await apply(db, forward);
+      const retry = await repeat();
+      assert.equal(retry.status, 200);
+      assert.deepEqual(
+        await retry.json(),
+        route === "auth/verify" ? session : renewed,
+      );
+      assert.equal(retry.headers.has("set-cookie"), false);
+      assert.equal(
+        await db
+          .prepare("SELECT generation FROM identity_generation")
+          .first("generation"),
+        1,
+      );
+      assert.equal(
+        (await (await call("session", null, { cookie })).json()).displayName,
+        "changed",
+      );
+      const table =
+        route === "auth/verify"
+          ? "identity_verify_result"
+          : "identity_renew_result";
+      await db.prepare("DELETE FROM " + table).run();
+      const missing = await repeat();
+      assert.equal(missing.status, 503);
+      assert.equal(missing.headers.has("set-cookie"), false);
+      assert.equal(
+        (await call("session", null, { cookie, method: "DELETE" })).status,
+        204,
+      );
+      for (const name of ["identity_verify_result", "identity_renew_result"]) {
+        assert.equal(
+          await db.prepare("SELECT count(*) n FROM " + name).first("n"),
+          0,
+        );
+      }
+      const revoked = await repeat();
+      assert.equal(revoked.status, route === "auth/verify" ? 400 : 401);
+      assert.equal(revoked.headers.has("set-cookie"), false);
+    },
+  );
+}

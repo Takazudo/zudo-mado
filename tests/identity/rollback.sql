@@ -1,3 +1,5 @@
+DROP TABLE identity_renew_result;
+DROP TABLE identity_verify_result;
 DROP TABLE identity_cutover;
 DROP TABLE identity_generation;
 DROP TABLE identity_subject;

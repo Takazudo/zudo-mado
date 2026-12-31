@@ -1,3 +1,4 @@
+import { original } from "./authorization.mjs";
 import { generateRandomString, makeSignature } from "better-auth/crypto";
 import { body, display, fail, reply } from "./http.mjs";
 import { cookieHeaders, current, lifetime, member, view } from "./session.mjs";
@@ -216,20 +217,34 @@ export async function verify(request, env, key) {
       ),
     db
       .prepare(
-        "SELECT sessionId,digest FROM identity_challenge WHERE id=? AND redemption=? AND expires>?",
+        "SELECT sessionId FROM identity_challenge WHERE id=? AND redemption=? AND expires>?",
       )
       .bind(id, redemption, now),
   ]);
   const receipt = results.at(-1).results[0];
   if (!receipt) fail(400);
-  if (receipt.sessionId !== sessionId) {
-    // A retry can read its result, but cannot mint or recover a credential.
-    const active = await current(request, env);
-    if (active?.sessionId !== receipt.sessionId) fail(400);
-    if (receipt.digest !== digest) fail(409);
-    return reply(view(active));
-  }
-  const account = await member(db, receipt.sessionId);
-  if (!account) fail(400);
-  return reply(view(account), 200, await cookieHeaders(env, account.token));
+  const fresh = receipt.sessionId === sessionId;
+  const account = fresh
+    ? await member(db, sessionId)
+    : await current(request, env);
+  if (!account || account.sessionId !== receipt.sessionId) fail(400);
+  const proof = original(account);
+  const result = await db
+    .prepare(
+      `SELECT c.digest=? AS matches,v.displayName,v.moderator,v.expiresAt
+    FROM identity_challenge c LEFT JOIN identity_verify_result v
+      ON v.challengeId=c.id AND v.sessionId=c.sessionId
+    WHERE c.id=? AND c.redemption=? AND c.sessionId=? AND c.status='used'
+      AND c.expires>unixepoch('subsec')*1000 AND EXISTS(${proof.sql})`,
+    )
+    .bind(digest, id, redemption, account.sessionId, ...proof.args)
+    .first();
+  if (!result) fail(400);
+  if (!result.matches) fail(409);
+  if (result.displayName == null) fail(503);
+  return reply(
+    view({ ...result, subject: account.subject }),
+    200,
+    fresh ? await cookieHeaders(env, account.token) : undefined,
+  );
 }

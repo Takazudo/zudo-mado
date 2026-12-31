@@ -2,7 +2,7 @@ import { original } from "./authorization.mjs";
 export { authorize, authority, mayManage } from "./authorization.mjs";
 import { start, verify, fingerprint } from "./challenge.mjs";
 import { body, display, errorReply, fail, guard, reply } from "./http.mjs";
-import { cookieHeaders, current, lifetime, member, view } from "./session.mjs";
+import { cookieHeaders, current, lifetime, view } from "./session.mjs";
 
 export async function readSession(request, env) {
   guard(request, env);
@@ -18,7 +18,7 @@ async function renew(env, account, key) {
   const hash = await fingerprint(env, "renew", account.sessionId, key);
   const id = account.sessionId;
   const proof = original(account);
-  const [, mutation, receipt] = await db.batch([
+  const [, mutation] = await db.batch([
     db
       .prepare(
         `INSERT INTO identity_renewal(sessionId,requestKey,expiresAt)
@@ -31,25 +31,28 @@ async function renew(env, account, key) {
         `UPDATE identity_session SET expiresAt=?,updatedAt=? WHERE id=? AND changes()=1 RETURNING 1`,
       )
       .bind(expiry, time, id),
-    db
-      .prepare(
-        "SELECT expiresAt FROM identity_renewal WHERE sessionId=? AND requestKey=?",
-      )
-      .bind(id, hash),
   ]);
-  const updated = await member(db, id);
-  if (
-    !updated ||
-    updated.epoch !== account.epoch ||
-    updated.id !== account.id ||
-    updated.generation !== account.generation + mutation.results.length ||
-    !receipt.results.length
-  )
-    fail(401);
+  // A real renewal advances generation once. Replays must still match
+  // the generation presented at entry and never refresh the cookie.
+  const changed = mutation.results.length;
+  const final = original({
+    ...account,
+    generation: account.generation + changed,
+  });
+  const result = await db
+    .prepare(
+      `SELECT r.expiresAt,v.displayName,v.moderator
+    FROM identity_renewal r LEFT JOIN identity_renew_result v USING(sessionId,requestKey)
+    WHERE r.sessionId=? AND r.requestKey=? AND EXISTS(${final.sql})`,
+    )
+    .bind(id, hash, ...final.args)
+    .first();
+  if (!result) fail(401);
+  if (result.displayName == null) fail(503);
   return reply(
-    { ...view(updated), expiresAt: receipt.results[0].expiresAt },
+    view({ ...result, subject: account.subject }),
     200,
-    await cookieHeaders(env, updated.token),
+    changed ? await cookieHeaders(env, account.token) : undefined,
   );
 }
 

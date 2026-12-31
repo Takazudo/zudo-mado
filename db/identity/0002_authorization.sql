@@ -71,3 +71,51 @@ BEGIN
 END;
 
 UPDATE identity_cutover SET version=2 WHERE version=2;
+
+CREATE TRIGGER IF NOT EXISTS identity_clear_challenges BEFORE DELETE ON identity_user
+BEGIN
+  -- Check while OLD.email and the target session IDs are still available.
+  DELETE FROM identity_challenge WHERE email=OLD.email COLLATE NOCASE;
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM identity_challenge WHERE email=OLD.email COLLATE NOCASE
+      OR sessionId IN (SELECT id FROM identity_session WHERE userId=OLD.id)
+  ) THEN RAISE(ABORT,'incomplete challenge deletion') END;
+END;
+
+CREATE TABLE IF NOT EXISTS identity_verify_result (
+  challengeId TEXT PRIMARY KEY NOT NULL REFERENCES identity_challenge(id) ON DELETE CASCADE,
+  sessionId TEXT NOT NULL UNIQUE REFERENCES identity_session(id) ON DELETE CASCADE,
+  displayName TEXT NOT NULL,
+  moderator INTEGER NOT NULL,
+  expiresAt TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS identity_renew_result (
+  sessionId TEXT NOT NULL,
+  requestKey TEXT NOT NULL,
+  displayName TEXT NOT NULL,
+  moderator INTEGER NOT NULL,
+  PRIMARY KEY(sessionId,requestKey),
+  FOREIGN KEY(sessionId,requestKey) REFERENCES identity_renewal(sessionId,requestKey) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS identity_challenge_session ON identity_challenge(sessionId);
+
+CREATE TRIGGER IF NOT EXISTS identity_capture_verify AFTER INSERT ON identity_session
+WHEN EXISTS(SELECT 1 FROM identity_challenge WHERE sessionId=NEW.id)
+BEGIN
+  INSERT INTO identity_verify_result(challengeId,sessionId,displayName,moderator,expiresAt)
+    SELECT c.id,NEW.id,u.name,o.moderator,NEW.expiresAt FROM identity_challenge c
+    JOIN identity_user u ON u.id=NEW.userId AND u.email=c.email
+    JOIN identity_owner o ON o.id=u.id WHERE c.sessionId=NEW.id AND c.status='used';
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'missing verification result') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS identity_capture_renew AFTER INSERT ON identity_renewal
+BEGIN
+  INSERT INTO identity_renew_result(sessionId,requestKey,displayName,moderator)
+    SELECT NEW.sessionId,NEW.requestKey,u.name,o.moderator FROM identity_session s
+    JOIN identity_user u ON u.id=s.userId
+    JOIN identity_owner o ON o.id=u.id WHERE s.id=NEW.sessionId;
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'missing renewal result') END;
+END;
