@@ -32,6 +32,7 @@ export async function studio(root, url, launch, signal) {
     launch.bytes.slice(),
     /^(00[1-9]|010)$/.test(launch.id),
   );
+  if (signal.aborted) return () => {};
   if (["id", "version", "digest"].some((k) => entry[k] !== launch[k]))
     throw Error("DIGEST");
   return mount(root, entry, signal, false);
@@ -166,7 +167,10 @@ function mount(root, entry, signal, author) {
     send({ ack: true });
   }
   async function start() {
-    if (!live() || session || closing || releaseError) return;
+    if (!live() || session) return;
+    if (closing || releaseError)
+      return show("解放待ち ・ 音声を開始できません");
+    if (!window.AudioContext) return show("音声機能に未対応");
     show("準備中…");
     const s = (session = { context: new AudioContext() });
     const current = () => live() && session === s;
@@ -176,13 +180,16 @@ function mount(root, entry, signal, author) {
       if (!current()) return;
       if (![44100, 48000].includes(c.sampleRate) || !c.audioWorklet)
         throw Error("音声機能に未対応");
-      const [module] = await Promise.all([
+      const loads = await Promise.allSettled([
         fetch("/core.wasm", { signal })
           .then((r) => r.arrayBuffer())
           .then((b) => WebAssembly.compile(b)),
         c.audioWorklet.addModule(new URL("./output.mjs", import.meta.url)),
       ]);
       if (!current()) return;
+      for (const result of loads)
+        if (result.status === "rejected") throw result.reason;
+      const module = loads[0].value;
       if (c.state !== "running") throw Error("再開してください");
       c.onstatechange = () => {
         if (current() && c.state !== "running") stop("中断・再開してください");
@@ -319,7 +326,10 @@ function mount(root, entry, signal, author) {
     const set = (n) => {
       cv[i] = n;
       row.querySelector("output").textContent = n;
-      send({ cv });
+      send({
+        change: [i, n],
+        time: performance.timeOrigin + performance.now(),
+      });
     };
     slider.oninput = () => set(Number(slider.value));
     press(

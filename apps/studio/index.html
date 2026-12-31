@@ -13,9 +13,18 @@
     import { local } from "/apps/studio/ui.mjs";
     const root = document.querySelector("main");
     const scope = new AbortController();
-    window.addEventListener("pagehide", () => scope.abort(), { once: true });
+    let dispose;
+    window.addEventListener(
+      "pagehide",
+      () => {
+        scope.abort();
+        dispose?.();
+      },
+      { once: true },
+    );
     try {
-      await local(root, scope.signal);
+      dispose = await local(root, scope.signal);
+      if (scope.signal.aborted) await dispose();
       if ("serviceWorker" in navigator && !scope.signal.aborted)
         await navigator.serviceWorker.register("/offline.js");
     } catch (e) {

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { compile } from "../../sdk/index.mjs";
+import { example } from "../../sdk/example.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -177,4 +180,28 @@ test("typed input and reachable vs unresolved MIDI cleanup", async () => {
   port.state = "disconnected";
   await assert.rejects(o.close(), /解放未確認/);
   assert.throws(() => decodeWav(tone().slice(1)), /ASSET/);
+});
+
+test("sample indexed CV preserves short pulses across slices and MIDI ordinals", async () => {
+  const bytes = await compile(example());
+  const k = await createEngine(readFileSync(dir + "/core.wasm"), bytes);
+  const engine = new Engine(k);
+  const samples = new Float32Array(32);
+  engine.admit({ at: 15, change: [2, 2000] });
+  engine.admit({ at: 15, change: [2, 1000] });
+  engine.admit({ at: 14, event: [3, 0, -1] });
+  engine.admit({ at: 2, event: [12] });
+  engine.admit({ at: 14, event: [5, 1] });
+  engine.step(samples, 0, () => {});
+  assert.equal(engine.input.getInt16(8 + 15 * 32 + 4, true), 2000);
+  assert.deepEqual(
+    [648, 664, 680].map((i) => Number(engine.input.getBigUint64(i, true))),
+    [2, 14, 14],
+  );
+  assert.deepEqual(
+    [648, 664, 680].map((i) => engine.input.getUint16(i + 14, true)),
+    [0, 1, 2],
+  );
+  engine.step(samples, 0, () => {});
+  assert.equal(engine.input.getInt16(12, true), 1000);
 });

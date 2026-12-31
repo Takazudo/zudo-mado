@@ -77,12 +77,45 @@ test("Japanese author example on the real worklet, hotplug and offline restart",
       (x) => document.querySelector("canvas").toDataURL() !== x,
       initial,
     );
+    console.log(
+      "Studio measured",
+      rate,
+      await p.evaluate(() => ({
+        peak: peak(),
+        samples: document.querySelector("#clock").textContent,
+        id: document.querySelector("#hash").textContent,
+      })),
+    );
     const size = await p.locator("canvas").boundingBox();
     assert.ok(Math.abs(size.width - 2 * size.height) < 1);
     assert.ok(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
+    );
+    const before = await p.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      return Number(document.querySelector("canvas").dataset.snapshot);
+    });
+    await p.waitForFunction(
+      (n) =>
+        Number(document.querySelector("canvas").dataset.snapshot) > n + 1600,
+      before,
+    );
+    await p.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    console.log(
+      "Studio",
+      rate,
+      "Hz",
+      await p.textContent("#clock"),
+      "synthetic hidden event advanced",
     );
     await p.click("#stop");
     await p.waitForFunction(() => ac.state === "closed");
@@ -111,9 +144,124 @@ test("Japanese author example on the real worklet, hotplug and offline restart",
     await p.waitForFunction(
       () => Number(document.querySelector("canvas").dataset.snapshot) > 0,
     );
+    await p.evaluate(() => {
+      const input = {
+        name: "Input",
+        id: "fake",
+        state: "connected",
+        close: async () => {
+          window.released = true;
+        },
+      };
+      window.mock = { inputs: new Map([["fake", input]]), outputs: new Map() };
+      Object.defineProperty(navigator, "requestMIDIAccess", {
+        value: async (options) => {
+          if (options.sysex !== false) throw Error();
+          return mock;
+        },
+      });
+    });
+    await p.click("#access");
+    await p.selectOption("#in", "fake");
+    await p.evaluate(() => {
+      const input = mock.inputs.get("fake");
+      input.onmidimessage({
+        target: input,
+        data: [144, 60, 99],
+        timeStamp: performance.now(),
+      });
+      input.state = "disconnected";
+      mock.onstatechange();
+    });
+    await p.waitForFunction(() => window.released && ac.state === "closed");
+    assert.match(await p.textContent("[role=status]"), /切断/);
+    await p.click("#start");
+    await p.waitForFunction(
+      () =>
+        ac.state === "running" &&
+        document.querySelector("[role=status]").textContent.includes("再生中"),
+    );
     await p.click("#panic");
     await p.waitForFunction(() => ac.state === "closed");
     assert.deepEqual(errors, []);
+    await p.click("#mock");
+    assert.match(await p.textContent("#usb"), /接続/);
+    await p.click("#remove");
+    assert.match(await p.textContent("#usb"), /抜去/);
+    // A cancelled mount must still account for a late permission and a late resume.
+    const retirement = await p.evaluate(async () => {
+      const { local } = await import("/apps/studio/ui.mjs");
+      const root = document.createElement("div");
+      document.body.append(root);
+      const controller = new AbortController();
+      const dispose = await local(root, controller.signal);
+      let resume,
+        grant,
+        closed = 0,
+        activated = 0;
+      window.AudioContext = class {
+        resume() {
+          return new Promise((resolve) => (resume = resolve));
+        }
+        async close() {
+          closed++;
+        }
+        get audioWorklet() {
+          activated++;
+          throw Error("stale worklet");
+        }
+      };
+      Object.defineProperty(navigator, "requestMIDIAccess", {
+        configurable: true,
+        value: () => new Promise((resolve) => (grant = resolve)),
+      });
+      root.querySelector("#access").click();
+      root.querySelector("#start").click();
+      controller.abort();
+      let done = false;
+      const complete = dispose().then(() => (done = true));
+      resume();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const blocked = !done;
+      grant({
+        set onstatechange(handler) {
+          if (handler) activated++;
+        },
+      });
+      await complete;
+      const next = new AbortController();
+      const disposeFailed = await local(root, next.signal);
+      window.AudioContext = class {
+        async resume() {
+          throw Error("synthetic resume failure");
+        }
+        async close() {
+          closed++;
+        }
+      };
+      root.querySelector("#start").click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const failed = root
+        .querySelector("[role=status]")
+        .textContent.includes("synthetic resume failure");
+      next.abort();
+      await disposeFailed();
+      return {
+        blocked,
+        closed,
+        activated,
+        failed,
+        empty: !root.childElementCount,
+      };
+    });
+    assert.deepEqual(retirement, {
+      blocked: true,
+      closed: 2,
+      activated: 0,
+      failed: true,
+      empty: true,
+    });
+    console.log("Studio lifecycle", rate, retirement);
     await context.close();
   }
 });

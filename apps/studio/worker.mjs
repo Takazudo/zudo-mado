@@ -19,6 +19,7 @@ function emit(data) {
   }
   postMessage(data);
 }
+let anchor;
 function fill(p) {
   if (failed) return;
   try {
@@ -58,15 +59,19 @@ onmessage = async ({ data }) => {
         fill({ audio, transfer: [audio.buffer] });
       }
     } else if (engine) {
-      if (data.time !== undefined)
+      if (data.time !== undefined) {
+        // Re-anchor on packet timing discontinuities without reversing simultaneous input.
+        const now = performance.timeOrigin + performance.now();
+        if (
+          !anchor ||
+          Math.abs((now - anchor.t) * 48 + anchor.s - engine.first) > 480
+        )
+          anchor = { t: now, s: engine.first };
         data.at = Math.max(
           engine.first,
-          Math.ceil(
-            (data.time - performance.timeOrigin - performance.now()) * 48,
-          ) +
-            engine.first +
-            320,
+          Math.ceil((data.time - anchor.t) * 48) + anchor.s + 320,
         );
+      }
       const warning = engine.admit(data);
       if (warning) postMessage({ warning });
     }

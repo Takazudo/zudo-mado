@@ -47,6 +47,8 @@ export class Engine {
     this.cv = new Int16Array(16);
     this.grid = new Uint8Array(128);
     this.events = [];
+    this.changes = [];
+    this.lastChange = new Float64Array(16).fill(-1);
     this.first = this.flags = 0;
     this.start = -1;
     this.source = "none";
@@ -77,10 +79,19 @@ export class Engine {
       const code = this.k.attach(data.slot, data.asset);
       if (code) return errors[code];
     }
-    if (data.event) {
-      if (this.events.length >= 256) throw Error("QUEUE");
+    if (data.event || data.change) {
+      if (this.events.length + this.changes.length >= 256) throw Error("QUEUE");
       const at = data.at ?? this.first;
       if (at < this.first || !Number.isSafeInteger(at)) throw Error("TIME");
+      if (data.change) {
+        const [lane, mv] = data.change;
+        // Preserve the two edges of a fast click even if both arrive in one packet.
+        const sample = Math.max(at, this.lastChange[lane] + 1);
+        this.lastChange[lane] = sample;
+        this.changes.push({ sample, lane, mv });
+        this.changes.sort((a, b) => a.sample - b.sample);
+        return;
+      }
       this.events.push({ at, event: data.event });
       this.events.sort((a, b) => a.at - b.at);
     }
@@ -118,6 +129,10 @@ export class Engine {
       const n = s + j,
         t = n - this.start,
         step = Math.floor(t / 6000) % 16;
+      while (this.changes.length && this.changes[0].sample === n) {
+        const { lane, mv } = this.changes.shift();
+        this.cv[lane] = mv;
+      }
       for (let c = 0; c < 16; c++) {
         const on =
           c < 8 &&
