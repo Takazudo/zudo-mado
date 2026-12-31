@@ -28,19 +28,22 @@ export function versionReader({ community, inventory, object }) {
       if (!result) return;
       const row = serializeVersion(result.row);
       requireValue(row.id === id && row.version === version, "CONFLICT");
-      if (row.state === "published") return row;
+      if (row.state === "published" && (platform || result.basis))
+        return { row, basis: platform ? "inventory" : result.basis };
       if (
         !platform &&
         row.state === "draft" &&
-        result.viewer?.id === row.authorId &&
+        result.ownerId &&
+        result.viewer?.ownerId === result.ownerId &&
         result.viewer.namespace === id.split("/")[1]
       )
-        return row;
+        return { row, basis: result.ownerId };
     }
 
-    const row = await current();
+    const initial = await current();
     signal?.throwIfAborted();
-    if (!row) return hidden();
+    if (!initial) return hidden();
+    const { row } = initial;
     if (!bytes) return Response.json(row, { headers });
 
     requireValue(typeof object === "function", "UNAVAILABLE");
@@ -67,7 +70,10 @@ export function versionReader({ community, inventory, object }) {
     const latest = await current();
     signal?.throwIfAborted();
     if (!latest) return hidden();
-    requireValue(JSON.stringify(latest) === JSON.stringify(row), "CONFLICT");
+    requireValue(
+      JSON.stringify(latest) === JSON.stringify(initial),
+      "CONFLICT",
+    );
     return new Response(file, {
       headers: {
         ...headers,

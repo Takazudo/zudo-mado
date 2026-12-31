@@ -38,6 +38,7 @@ function fields(value, names) {
 export function serializeVersion(row) {
   const { id, version, authorId, license, digest, bytes, state } = row;
   checkPair(id, version);
+  if (id.startsWith("user/")) requireValue(authorId === id.split("/")[1]);
   requireValue(text(authorId, 128) && text(license, 128));
   requireValue(typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest));
   requireValue(Number.isInteger(bytes) && bytes > 0 && bytes <= 65536);
@@ -58,8 +59,9 @@ export function serializeVersion(row) {
 function checkOwner(principal, program) {
   requireValue(principal, "SESSION");
   requireValue(
-    text(principal.id, 128) &&
-      principal.id === program.authorId &&
+    text(principal.ownerId, 128) &&
+      principal.ownerId === program.ownerId &&
+      principal.namespace === program.authorId &&
       typeof principal.namespace === "string" &&
       typeof program.id === "string" &&
       idPattern.test(program.id) &&
@@ -137,7 +139,7 @@ export async function transition(
     requireValue(saved, "UNAVAILABLE");
     const source = parseSource(saved.source);
     fields(source, ["graph", "patch", "notes", "provenance"]);
-    const checked = await prepareDraft(principal, version, {
+    const checked = await prepareDraft(principal, row, {
       program: saved.file,
       graph: canonical(source.graph),
       patch: canonical(source.patch),

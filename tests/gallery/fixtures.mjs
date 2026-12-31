@@ -2,11 +2,18 @@ import sample from "../../contracts/example.json" with { type: "json" };
 import { pack } from "../../packages/contract/index.mjs";
 import { createHash } from "node:crypto";
 
-export const owner = Object.freeze({ id: "member-a", namespace: "example" });
-export const other = Object.freeze({ id: "member-b", namespace: "second" });
+export const owner = Object.freeze({
+  ownerId: "member-a",
+  namespace: "example",
+});
+export const other = Object.freeze({
+  ownerId: "member-b",
+  namespace: "second",
+});
 export const target = Object.freeze({
   id: sample.meta.id,
-  authorId: owner.id,
+  ownerId: owner.ownerId,
+  authorId: owner.namespace,
   license: sample.meta.license,
 });
 

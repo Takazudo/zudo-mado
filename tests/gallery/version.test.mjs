@@ -18,7 +18,9 @@ test("K checks an isolated snapshot and the serializer emits only F Version fiel
   const { file, version, source } = await pending;
   assert.deepEqual(file, original.program);
   assert.deepEqual(version, {
-    ...target,
+    id: target.id,
+    license: target.license,
+    authorId: target.authorId,
     version: "1.0.0",
     state: "draft",
     digest: sha(file),
@@ -169,45 +171,137 @@ test("owner and pinned digest guard draft → published → withdrawn, without c
   const draft = saved.version;
   const { digest } = draft;
   await assert.rejects(
-    transition(other, draft, digest, "publish", saved),
+    transition(
+      other,
+      { ...draft, ownerId: owner.ownerId },
+      digest,
+      "publish",
+      saved,
+    ),
     /FORBIDDEN/,
   );
   await assert.rejects(
-    transition(owner, draft, "0".repeat(64), "publish", saved),
+    transition(
+      owner,
+      { ...draft, ownerId: owner.ownerId },
+      "0".repeat(64),
+      "publish",
+      saved,
+    ),
     /CONFLICT/,
   );
   await assert.rejects(
-    transition(owner, draft, digest, "withdraw"),
+    transition(owner, { ...draft, ownerId: owner.ownerId }, digest, "withdraw"),
     /CONFLICT/,
   );
   await assert.rejects(
-    transition(owner, draft, digest, "publish"),
+    transition(owner, { ...draft, ownerId: owner.ownerId }, digest, "publish"),
     /UNAVAILABLE/,
   );
   const changed = await prepareDraft(owner, target, await upload({ seed: 2 }));
   await assert.rejects(
-    transition(owner, draft, digest, "publish", changed),
+    transition(
+      owner,
+      { ...draft, ownerId: owner.ownerId },
+      digest,
+      "publish",
+      changed,
+    ),
     /CONFLICT/,
   );
   await assert.rejects(
-    transition(owner, draft, digest, "publish", {
+    transition(owner, { ...draft, ownerId: owner.ownerId }, digest, "publish", {
       ...saved,
       file: changed.file,
     }),
     /DIGEST/,
   );
-  const published = await transition(owner, draft, digest, "publish", saved);
+  const published = await transition(
+    owner,
+    { ...draft, ownerId: owner.ownerId },
+    digest,
+    "publish",
+    saved,
+  );
   assert.deepEqual(published, { ...draft, state: "published" });
   await assert.rejects(
-    transition(other, published, digest, "withdraw"),
+    transition(
+      other,
+      { ...published, ownerId: owner.ownerId },
+      digest,
+      "withdraw",
+    ),
     /FORBIDDEN/,
   );
-  const withdrawn = await transition(owner, published, digest, "withdraw");
+  const withdrawn = await transition(
+    owner,
+    { ...published, ownerId: owner.ownerId },
+    digest,
+    "withdraw",
+  );
   assert.deepEqual(withdrawn, { ...draft, state: "withdrawn" });
   for (const row of [published, withdrawn, { ...draft, state: "removed" }])
     await assert.rejects(
-      transition(owner, row, digest, "publish", saved),
+      transition(
+        owner,
+        { ...row, ownerId: owner.ownerId },
+        digest,
+        "publish",
+        saved,
+      ),
       /CONFLICT/,
     );
   assert.equal(draft.state, "draft");
+});
+
+import {
+  candidate,
+  isName,
+  gallery,
+} from "../../services/gallery/ownership.mjs";
+test("only new 32-byte public names pass the issuance boundary. Internal and self IDs cannot authorize", async () => {
+  const name = candidate();
+  assert.ok(isName(name));
+  for (const bad of [
+    name.slice(1),
+    name + "0",
+    name + "\n",
+    name.replace("p", "P"),
+    "0".repeat(32),
+    crypto.randomUUID(),
+    null,
+  ])
+    assert.equal(isName(bad), false);
+  const draft = await prepareDraft(owner, target, await upload());
+  assert.throws(
+    () => serializeVersion({ ...draft.version, authorId: owner.ownerId }),
+    /INVALID/,
+  );
+  await assert.rejects(
+    prepareDraft(
+      { id: owner.ownerId, namespace: owner.namespace },
+      target,
+      await upload(),
+    ),
+    /FORBIDDEN/,
+  );
+  await assert.rejects(
+    transition(owner, draft.version, draft.version.digest, "publish", draft),
+    /FORBIDDEN/,
+  );
+});
+
+test("forged ownership fields and absent recovery authority cannot reach any storage operation", async () => {
+  const g = gallery({}, { authorize: async () => ({}), authority: () => ({}) });
+  const request = new Request("https://gallery.example.test/", {
+    method: "POST",
+    headers: { "Idempotency-Key": "test" },
+  });
+  const data = { slug: "a", license: "CC0-1.0" };
+  for (const key of ["authorId", "ownerId", "moderator", "namespace"])
+    await assert.rejects(
+      g.write(request, "create", { ...data, [key]: "x" }),
+      /INVALID/,
+    );
+  await assert.rejects(g.write(request, "create", data), /UNAVAILABLE/);
 });

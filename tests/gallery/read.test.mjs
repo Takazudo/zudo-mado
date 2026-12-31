@@ -12,7 +12,15 @@ async function memberStore() {
     target,
     await upload(),
   );
-  const store = { row: version, viewer: null, file, source, reads: 0 };
+  const store = {
+    row: version,
+    ownerId: owner.ownerId,
+    basis: "active",
+    viewer: null,
+    file,
+    source,
+    reads: 0,
+  };
   store.read = versionReader({
     community: (id, v) => {
       if (store.row.id === id && store.row.version === v) return store;
@@ -77,7 +85,7 @@ test("guest and second member receive the exact pinned published file with priva
   const store = await memberStore();
   store.row = await transition(
     owner,
-    store.row,
+    { ...store.row, ownerId: owner.ownerId },
     store.row.digest,
     "publish",
     store,
@@ -86,7 +94,12 @@ test("guest and second member receive the exact pinned published file with priva
   store.viewer = other;
   await exact(store.read, store.row, store.file);
   await invisible(await store.read({ ...pair, version: "2.0.0", bytes: true }));
-  store.row = await transition(owner, store.row, store.row.digest, "withdraw");
+  store.row = await transition(
+    owner,
+    { ...store.row, ownerId: owner.ownerId },
+    store.row.digest,
+    "withdraw",
+  );
   for (const viewer of [null, owner, other]) {
     store.viewer = viewer;
     await invisible(await store.read(pair));
@@ -157,7 +170,7 @@ test("tampering, substitution, wrong length, digest or decoded identity cannot i
     [store.file, { digest: "0".repeat(64) }, /DIGEST/],
   ]) {
     const read = versionReader({
-      community: () => ({ row: { ...row, ...patch } }),
+      community: () => ({ row: { ...row, ...patch }, basis: "active" }),
       inventory: unexpected,
       object: () => file,
     });
@@ -181,7 +194,7 @@ test("revocation, metadata drift and abort during a read discard the in-flight f
     const controller = new AbortController();
     const gate = Promise.withResolvers();
     const started = Promise.withResolvers();
-    let current = { row: store.row, viewer: owner };
+    let current = { row: store.row, ownerId: owner.ownerId, viewer: owner };
     const read = versionReader({
       community: () => current,
       inventory: unexpected,
@@ -194,10 +207,15 @@ test("revocation, metadata drift and abort during a read discard the in-flight f
     await started.promise;
     if (change === "revoked") current = { row: store.row, viewer: null };
     if (change === "removed")
-      current = { row: { ...store.row, state: "removed" }, viewer: owner };
+      current = {
+        row: { ...store.row, state: "removed" },
+        ownerId: owner.ownerId,
+        viewer: owner,
+      };
     if (change === "changed")
       current = {
         row: { ...store.row, digest: "0".repeat(64) },
+        ownerId: owner.ownerId,
         viewer: owner,
       };
     if (change === "abort") controller.abort();
@@ -244,12 +262,13 @@ test("a numeric record cannot use draft authority, even for a matching viewer", 
       row: {
         id: "011",
         version: pair.version,
-        authorId: owner.id,
+        authorId: owner.namespace,
         license: target.license,
         bytes: 588,
         digest: "1".repeat(64),
         state: "draft",
       },
+      ownerId: owner.ownerId,
       viewer: owner,
     }),
     object: unexpected,

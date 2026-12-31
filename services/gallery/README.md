@@ -1,15 +1,33 @@
-# Isolated gallery version checks
+# Gallery ownership and distribution
 
-Run `node tools/check.mjs G` from the repository root. These modules have no route registration, session implementation, migration or default content provider. All callers are synthetic tests. They exercise the current [Version fields](../../packages/contract/routes.ts), [API](../../contracts/api.md) and [K SDK](../../sdk/README.md).
+This is an isolated service boundary under [the API contract](../../contracts/api.md). It has no registered routes, production inventory or default authorization provider. Only synthetic tests instantiate it. The storage commands are private operations, not HTTP request formats.
 
-## Inputs and trust
+## Verification
 
-- Supply an active principal and a committed program separately from the five upload fields. The principal carries the stable account `id` and a trusted ZM1 `namespace`. Both must match. The namespace must fit the graph schema's 32-character limit. A hyphenated UUID does not fit. Agree on a stable one-to-one mapping before wiring identity. Never take this mapping from user input.
-- `prepareDraft` accepts program bytes, graph and patch JSON text, plain notes and a provenance declaration. The provisional test envelope bounds notes to 8192 UTF-16 units and attribution to 1024. It checks license equality and a positive redistribution declaration. These checks cannot establish legal rights. The SDK compares the declared graph with the exact file. The editable patch must match the graph's patches. Store the returned canonical source privately alongside the immutable version and independently content-addressed file.
-- `transition` returns a proposed Version. Publishing revalidates the saved source and bytes. Withdrawal keeps the pinned digest. The storage transaction must independently compare active ownership, state, digest and version, and enforce uniqueness and replay rules.
-- `versionReader` receives separate community and inventory lookups. They return no result for unavailable visibility, or a committed row and optional current active viewer. They must enforce account and moderation decisions on each call. The object reader receives only the authorized digest and cancellation signal. Cap the stream at the pinned size before materializing it. Recheck visibility after verification. Project only Version fields and use a quoted whole-file SHA-256 ETag for bytes.
-- The only numeric read fixture is a synthetic 011 vector with an independently pinned length and digest in the test. No product inventory is included. This reader neither serves the bundled first ten nor grants offline, publication, audio or install authority. Product use of 011–100 needs reviewed inventory and the shared provenance agreement.
+Run `corepack pnpm install --frozen-lockfile` and `node tools/check.mjs G` from the root. The extra cross-owner suite requires the reviewed identity implementation, migrations and test fixtures. Until those land, run it against a disposable assembly with the pinned identity commit already fetched. From the committed G checkout with the pinned Node on PATH:
 
-## Pending integration
+```sh
+set -eu
+a=b63f5627d3542114be068c90bb713953b6b96970
+test "$(git rev-parse "$a^{tree}")" = 3e34e20558b94293b0a078476369d1845d64fbad
+mkdir -p .build
+dir=$(mktemp -d .build/gallery-XXXXXXXX)
+git archive HEAD tools/local.mjs packages/contract contracts sdk/index.mjs services/gallery db/gallery tests/gallery | tar -x -C "$dir"
+git archive "$a" services/identity db/identity tests/identity | tar -x -C "$dir"
+(cd "$dir" && node --test tests/gallery/identity.integration.mjs)
+```
 
-After the identity, shell and SDK prerequisites land, add migrations after identity, private object storage, same-origin handlers, error mapping, quota, moderation, idempotency and interrupted-write cleanup. Recheck against the accepted session contract and actual gallery pages, Studio and device consumers. Synthetic tests provide no evidence for those integrations.
+The second suite uses isolated Miniflare D1, private R2 and the identity fixture mailbox. It applies identity migrations 0001 and 0002 first, then the gallery batch. Repetition must never backfill an unknown issuance history. The standalone G suite cannot certify this assembly. Include the integration suite in the normal owner entry when identity is present on the shared base.
+
+## Trust boundaries
+
+- Inject A's server-only authorize and authority functions. Every mutation uses A's parameterized actor query at the conditional receipt insertion. Its triggers are in the same statement. The actor, self-facing Session and public author are distinct. The response contains only a public reference. The private owner and source stay out of Version and delivery metadata.
+- Install the enrollment trigger before new members are created. Existing members with unknown history cannot issue. A trusted recovery check is mandatory before service use. It must establish ledger completeness, unlinking and current stops independently of the restored database. No production recovery authority is included. Test fixtures simulate this gate. Never use a request flag for it.
+- One successful initial create consumes N and establishes I, the reservation and the private binding. Only a collision with an allocated or retired name may draw again. Deletion validates the live state, freezes decisions, clears private rows and retires an issued name before unlinking. Missing evidence stops distribution. Inconsistent issuance aborts deletion. Public versions have no owner foreign key. Retirement gives no account or distribution authority.
+- The evidence table is a private trust input for independent, verified, non-identifying assessments only. There is no evidence-submission operation. Each assessment must cover the exact immutable version, license, terms and consent revisions, distribution surface, attribution, sources and assets. A required surface must itself be independently authorized. Aggregate multiple mandatory obligations into the reviewed source assessment. Tests provision only synthetic assessments. Do not populate this table from an upload, a license string or a checkbox. Evidence review, provenance verification, expiry rules, backup erasure and recovery require separately approved operational controls. No retention duration is assigned.
+- A stop can cover a namespace, a full program ID or its exact version. The immutable stop ledger wins over frozen grants. Current rights and the required surface are rechecked after R2 reads. Known digests, a past successful publication and late evidence cannot reinstate access. Restrict normal readers to the server-selected surface and use private preview only on an authorized owner path.
+- K validates the declared graph against an exact program snapshot and publication repeats this check. The provisional source envelope bounds notes to 8192 UTF-16 units and attribution to 1024. The 011 test vector stays in a separate test-only inventory. Community operations cannot select it.
+
+## Remaining boundaries
+
+The migration covers the tables in this candidate. Private reactions, sets, installations, search, moderation, quotas, profile and other future data require their own deletion and access checks. A failed conditional commit may leave an inaccessible R2 object. Physical collection needs shared-reference and in-progress write checks before deletion. No live processing, recovery, automatic collection, browser binding or device integration is enabled.
