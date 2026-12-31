@@ -13,6 +13,8 @@ export async function serve(dir, port = 0) {
   for (const path of [
     "apps/studio/index.html",
     "apps/studio/ui.mjs",
+    "apps/studio/author.mjs",
+    "apps/studio/launch.mjs",
     "apps/studio/midi.mjs",
     "apps/studio/style.css",
     "apps/studio/worker.mjs",

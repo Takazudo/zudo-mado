@@ -21,7 +21,7 @@
 }
 .studio :is(button, select, input) {
   color: inherit;
-  min-height: var(--control);
+  min-height: max(var(--control), var(--touch));
   max-width: 100%;
   accent-color: var(--accent);
   font: inherit;
@@ -59,6 +59,7 @@
 }
 .studio canvas {
   width: 100%;
+  width: round(down, 100%, 2px);
   aspect-ratio: 2;
   display: block;
   background: #000;
@@ -88,15 +89,47 @@
   margin: 0;
 }
 .studio .pattern {
-  overflow-x: auto;
+  container-type: inline-size;
   padding: 6px;
 }
 .studio .track {
   display: grid;
-  grid-template-columns: 24px repeat(16, minmax(44px, 1fr));
+  grid-template-columns: 24px repeat(16, minmax(0, 1fr));
   gap: 4px;
   align-items: center;
   margin-bottom: 4px;
+}
+.studio .track strong {
+  grid-row: 1 / span 1;
+}
+@container (width < 792px) {
+  .studio .track {
+    grid-template-columns: 24px repeat(8, minmax(0, 1fr));
+    margin-bottom: 12px;
+  }
+  .studio .track strong {
+    grid-row: 1 / span 2;
+  }
+}
+@container (width < 408px) {
+  .studio .track {
+    grid-template-columns: 24px repeat(4, minmax(0, 1fr));
+  }
+  .studio .track strong {
+    grid-row: 1 / span 4;
+  }
+}
+.studio .row > *,
+.studio label {
+  min-width: 0;
+  max-width: 100%;
+}
+.studio input[type="range"] {
+  padding: 0;
+  width: 100%;
+}
+.studio #mix {
+  max-width: 10rem;
 }
 .studio .track button {
   padding: 0;
@@ -121,7 +154,7 @@
   overflow-wrap: anywhere;
 }
 .studio [role="status"] {
-  color: var(--accent);
+  color: var(--focus);
 }
 @media (max-width: 767px) {
   .studio {

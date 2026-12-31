@@ -192,7 +192,7 @@ test("Japanese author example on the real worklet, hotplug and offline restart",
     assert.match(await p.textContent("#usb"), /抜去/);
     // A cancelled mount must still account for a late permission and a late resume.
     const retirement = await p.evaluate(async () => {
-      const { local } = await import("/apps/studio/ui.mjs");
+      const { local } = await import("/apps/studio/author.mjs");
       const root = document.createElement("div");
       document.body.append(root);
       const controller = new AbortController();

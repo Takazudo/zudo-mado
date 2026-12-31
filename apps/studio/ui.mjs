@@ -1,43 +1,8 @@
-import { inspect, decodeWav } from "../../sdk/index.mjs";
+import { decodeWav } from "../../sdk/index.mjs";
 import { tone } from "./engine.mjs";
 import { parseMidi, Output } from "./midi.mjs";
 
-async function checked(bytes, factory = false) {
-  const { file, digest, graph } = await inspect(bytes, { factory });
-  return {
-    id: graph.meta.id,
-    version: graph.meta.version,
-    digest,
-    bytes: file,
-    meta: graph.meta,
-    factory,
-  };
-}
-export async function local(root, signal) {
-  if (location.hostname !== "127.0.0.1") throw Error("ローカル専用");
-  const response = await fetch("/lantern.mado", { signal });
-  const entry = await checked(new Uint8Array(await response.arrayBuffer()));
-  if (entry.id !== "user/example/lantern") throw Error("FORMAT");
-  return mount(root, entry, signal, true);
-}
-export async function studio(root, url, launch, signal) {
-  if (signal.aborted) return () => {};
-  if (!launch) {
-    root.textContent = "作品を選択してください";
-    return () => {
-      root.replaceChildren();
-    };
-  }
-  const entry = await checked(
-    launch.bytes.slice(),
-    /^(00[1-9]|010)$/.test(launch.id),
-  );
-  if (signal.aborted) return () => {};
-  if (["id", "version", "digest"].some((k) => entry[k] !== launch[k]))
-    throw Error("DIGEST");
-  return mount(root, entry, signal, false);
-}
-function mount(root, entry, signal, author) {
+export function mount(root, entry, signal, runtime, author) {
   if (signal.aborted) return () => {};
   const box = document.createElement("div");
   box.className = "studio";
@@ -46,14 +11,14 @@ function mount(root, entry, signal, author) {
  <section><canvas width="64" height="32" aria-label="LED 64×32"></canvas>
  <div class="row"><button id="view" aria-pressed="false">拡散表示</button><output id="clock">0 samples</output></div>
  L <meter max="1"></meter><br>R <meter max="1"></meter></section>
- <section><h2>01　音声</h2><div class="row"><button class="primary" id="start">音声開始</button><button id="stop">停止</button><button id="reset">リセット</button><button id="panic">パニック</button></div>
+ <section><h2>01　音声</h2><div class="row" data-density="standard"><button class="primary" id="start">音声開始</button><button id="stop">停止</button><button id="reset">リセット</button><button id="panic">パニック</button></div>
  <div class="row" id="routes"><button>THRU</button><button>MIX</button><button>ENGINE</button><input id="mix" type="range" aria-label="ミックス" value="50"></div>
  <div class="row"><select aria-label="ステレオ入力" id="source"><option value="none">無音</option><option value="probe">左右テスト音</option><option value="file">WAV</option></select><label>ステレオ入力 <input type="file" id="file" accept=".wav"></label></div>
  <div class="row" id="enc"></div><small>ホイール・上下ドラッグ・矢印で回転、クリックまたは空白で押下</small>
- <p role="status">停止中 ・ THRU</p><small>音声開始後、ENGINE を選び、C のゲートで作者例を鳴らします。</small></section>
+ <p role="status">停止中 ・ THRU</p><small id="hint">音声開始後、MIX または ENGINE を選び、作品の入力を操作してください。</small></section>
  <section class="wide"><h2>02　入力 A–P　/　mV</h2><div class="rack"></div></section>
  <section class="wide"><div class="row"><h2>03　シーケンサー　120 BPM</h2><button id="play">開始</button><button id="pause">演奏停止</button><button id="clear">クリア</button></div><div class="pattern"></div></section>
- <section><h2>04　作品と仮想 USB</h2><div id="author"><label>作者用 .mado <input id="program" type="file" accept=".mado"></label></div>
+ <section><h2>04　作品と仮想 USB</h2><div id="imports"></div>
  <div class="row"><select id="slots" aria-label="作品スロット"></select><button id="cue">キュー</button><button id="load">切替</button></div>
  <div class="row"><select aria-label="素材スロット" id="assets"></select><button id="mock">合成 WAV</button><button id="remove">抜去</button></div><label>素材 WAV <input id="wav" type="file" accept=".wav"></label><p id="usb">USB 未接続</p></section>
  <section><h2>05　MIDI</h2><button id="note">仮想ノート C4</button> <button id="access">MIDI を許可</button><p id="info"></p>
@@ -198,10 +163,13 @@ function mount(root, entry, signal, author) {
       if (![44100, 48000].includes(c.sampleRate) || !c.audioWorklet)
         throw Error("音声機能に未対応");
       const loads = await Promise.allSettled([
-        fetch("/core.wasm", { signal })
-          .then((r) => r.arrayBuffer())
+        fetch(runtime.wasm, { signal, mode: "same-origin", redirect: "error" })
+          .then((r) => {
+            if (!r.ok) throw Error("音声エンジンを読み込めません。");
+            return r.arrayBuffer();
+          })
           .then((b) => WebAssembly.compile(b)),
-        c.audioWorklet.addModule(new URL("./output.mjs", import.meta.url)),
+        c.audioWorklet.addModule(runtime.worklet),
       ]);
       if (!current()) return;
       for (const result of loads)
@@ -211,10 +179,9 @@ function mount(root, entry, signal, author) {
       c.onstatechange = () => {
         if (current() && c.state !== "running") stop("中断・再開してください");
       };
-      const worker = (s.worker = new Worker(
-        new URL("./worker.mjs", import.meta.url),
-        { type: "module" },
-      ));
+      const worker = (s.worker = new Worker(runtime.worker, {
+        type: "module",
+      }));
       const node = (s.node = new AudioWorkletNode(c, "mado-output", {
         numberOfInputs: 0,
         outputChannelCount: [2],
@@ -260,7 +227,7 @@ function mount(root, entry, signal, author) {
     ctx.clearRect(0, 0, 64, 32);
     $("#clock").textContent = "0 samples";
   };
-  $("#theme").onchange = (e) => (box.dataset.theme = e.target.value);
+
   $("#view").onclick = (e) =>
     e.target.setAttribute("aria-pressed", canvas.classList.toggle("soft"));
   buttons.forEach(
@@ -358,7 +325,9 @@ function mount(root, entry, signal, author) {
     if (i >= 8) continue;
     const track = document.createElement("div");
     track.className = "track";
-    track.textContent = letter;
+    const name = document.createElement("strong");
+    name.textContent = letter;
+    track.append(name);
     for (let j = 0; j < 16; j++) {
       const b = document.createElement("button"),
         k = i * 16 + j;
@@ -415,15 +384,17 @@ function mount(root, entry, signal, author) {
     };
   }
   if (author)
-    read("#program", 65536, async (bytes) => {
-      const candidate = await checked(bytes);
+    author(box, read, (candidate) => {
       if (!live()) return;
       if (slots.length >= 8) throw Error("スロット満杯");
       $("#slots").add(new Option(candidate.meta.title, slots.length));
       slots.push(candidate);
       $("#slots").selectedIndex = slots.length - 1;
     });
-  else $("#author").remove();
+  else {
+    $("#imports").remove();
+    $("#theme").remove();
+  }
   $("#cue").onclick = () => {
     cue = slots[$("#slots").selectedIndex];
     show("キュー ・ " + cue.meta.title);
