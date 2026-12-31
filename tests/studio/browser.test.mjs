@@ -303,6 +303,10 @@ async function reviewCases(p, rate) {
     () => document.querySelector("#source").value === "file",
   );
   await p.selectOption("#source", "probe");
+  assert.equal(
+    await p.locator("#file").evaluate((input) => input.files[0]?.name),
+    "probe.wav",
+  );
   await p.click("#start");
   await p.waitForFunction(
     () => window.analyser && peak() > 0.17 && peak() < 0.19,

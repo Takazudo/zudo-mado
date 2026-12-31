@@ -237,7 +237,6 @@ export function mount(root, entry, signal, runtime, author) {
   );
   setRoute(0);
   $("#mix").oninput = () => setRoute(route);
-  $("#source").onchange = (e) => send({ source: e.target.value });
   function press(b, down, up) {
     let held = false;
     const end = () => {
@@ -371,17 +370,48 @@ export function mount(root, entry, signal, runtime, author) {
   }
   display();
   $("#slots").add(new Option(entry.meta.title, 0));
-  function read(id, limit, fn) {
-    $(id).onchange = (e) => {
-      const f = e.target.files[0];
-      if (!f || !live()) return;
+  // Each input owns its own generation. A slot or program can change away
+  // and back while a File is pending, so identity checks alone are insufficient.
+  const cancelReads = [];
+  function read(id, limit, commit, prepare) {
+    const input = $(id);
+    let active;
+    function cancel() {
+      // Keep the label for a completed stereo WAV retained across source changes.
+      if (active || id === "#wav") input.value = "";
+      active = undefined;
+    }
+    cancelReads.push(cancel);
+    input.onchange = () => {
+      if (!live()) return;
+      active = undefined;
+      const f = input.files[0];
+      if (!f) return;
       if (f.size > limit) return show("SIZE");
+      const slot = id === "#wav" ? +$("#assets").value : undefined;
+      const request = { program: entry, slot };
+      active = request;
+      const current = () =>
+        live() &&
+        request === active &&
+        entry === request.program &&
+        (slot === undefined || +$("#assets").value === slot);
       task(
-        f.arrayBuffer().then((bytes) => {
-          if (live()) return fn(new Uint8Array(bytes), f.name);
-        }),
+        (async () => {
+          try {
+            const bytes = new Uint8Array(await f.arrayBuffer());
+            if (!current()) return;
+            const value = prepare ? await prepare(bytes) : bytes;
+            if (current()) commit(value, f.name, request.slot);
+          } catch (error) {
+            if (current()) show(error.message);
+          } finally {
+            if (active === request) active = undefined;
+          }
+        })(),
       );
     };
+    return cancel;
   }
   if (author)
     author(box, read, (candidate) => {
@@ -401,6 +431,7 @@ export function mount(root, entry, signal, runtime, author) {
   };
   $("#load").onclick = () => {
     if (cue) {
+      for (const cancel of cancelReads) cancel();
       stop();
       entry = cue;
       cue = null;
@@ -409,15 +440,18 @@ export function mount(root, entry, signal, runtime, author) {
       ctx.clearRect(0, 0, 64, 32);
     }
   };
-  read("#file", 1048576, (bytes) => {
+  const cancelStereo = read("#file", 1048576, (bytes) => {
     decodeWav(bytes);
     file = bytes;
     $("#source").value = "file";
     send({ file });
   });
-  function attach(asset, name) {
-    const slot = +$("#assets").value,
-      declared = entry.meta.slots[slot];
+  $("#source").onchange = (e) => {
+    cancelStereo();
+    send({ source: e.target.value });
+  };
+  function attach(asset, name, slot = +$("#assets").value) {
+    const declared = entry.meta.slots[slot];
     if (asset) {
       if (name && declared && name !== declared.name) throw Error("ASSET");
       decodeWav(asset);
@@ -430,9 +464,16 @@ export function mount(root, entry, signal, runtime, author) {
         : "USB 接続 ・ 作品の素材指定なし"
       : "USB 抜去 ・ ASSET";
   }
-  read("#wav", 1048576, attach);
-  $("#mock").onclick = () => attach(tone());
-  $("#remove").onclick = () => attach(null);
+  const cancelSample = read("#wav", 1048576, attach);
+  $("#assets").onchange = cancelSample;
+  $("#mock").onclick = () => {
+    cancelSample();
+    attach(tone());
+  };
+  $("#remove").onclick = () => {
+    cancelSample();
+    attach(null);
+  };
   const channel = $("#channel"),
     info = $("#info");
   channel.add(new Option("全チャンネル", -1));

@@ -23,7 +23,7 @@ export async function local(root, signal) {
         "音声開始後、ENGINE を選び、C のゲートで作者例を鳴らします。";
       box.querySelector("#imports").innerHTML =
         '<label>作者用 .mado <input id="program" type="file" accept=".mado"></label>';
-      read("#program", 65536, async (bytes) => add(await checked(bytes)));
+      read("#program", 65536, add, checked);
     },
   );
 }
