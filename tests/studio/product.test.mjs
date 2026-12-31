@@ -313,6 +313,8 @@ test("S in W shell with synthetic gallery and F reference, Japanese controls and
         assert.equal(await p.locator("#program").count(), 0);
         assert.match(await p.textContent("#info"), /非対応/);
         assert.match(await p.textContent("#usb"), /未接続/);
+        assert.equal(await p.textContent("#in"), "入力なし");
+        assert.equal(await p.textContent("#out"), "出力なし");
         assert.equal(await p.evaluate(() => !!window.ac), false);
         await refPage.goto(reference);
         for (const theme of ["light", "dark", "system"]) {

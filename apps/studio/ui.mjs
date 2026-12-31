@@ -22,8 +22,8 @@ export function mount(root, entry, signal, runtime, author) {
  <div class="row"><select id="slots" aria-label="作品スロット"></select><button id="cue">キュー</button><button id="load">切替</button></div>
  <div class="row"><select aria-label="素材スロット" id="assets"></select><button id="mock">合成 WAV</button><button id="remove">抜去</button></div><label>素材 WAV <input id="wav" type="file" accept=".wav"></label><p id="usb">USB 未接続</p></section>
  <section><h2>05　MIDI</h2><button id="note">仮想ノート C4</button> <button id="access">MIDI を許可</button><p id="info"></p>
- <div class="row"><select aria-label="入力ポート" id="in"></select><select aria-label="チャンネル" id="channel"></select></div>
- <div class="row"><select aria-label="出力ポート" id="out"></select><button id="enable">出力を有効化</button></div></section>`;
+ <div class="row"><select aria-label="入力ポート" id="in"><option value="">入力なし</option></select><select aria-label="チャンネル" id="channel"></select></div>
+ <div class="row"><select aria-label="出力ポート" id="out"><option value="">出力なし</option></select><button id="enable">出力を有効化</button></div></section>`;
   const $ = (s) => box.querySelector(s),
     buttons = [...$("#routes").querySelectorAll("button")],
     status = $("[role=status]"),
