@@ -42,6 +42,7 @@ export type Failure = {
   };
 };
 export type Session = {
+  /** Stable self-only account alias. Never use as a session key, author ID or ownership proof. */
   id: string;
   displayName: string;
   moderator: boolean;
@@ -50,6 +51,7 @@ export type Session = {
 export type Version = {
   id: string;
   version: string;
+  /** Community records expose the public owner segment of id. Factory attribution is separate. */
   authorId: string;
   license: string;
   digest: string;
