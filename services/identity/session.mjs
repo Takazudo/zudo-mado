@@ -76,21 +76,40 @@ export async function current(request, env) {
   });
   if (!pair?.user.emailVerified || pair.session.expiresAt <= new Date())
     return null;
-  return member(env.DB, pair.session.id);
+  const account = await member(env.DB, pair.session.id);
+  if (
+    !account ||
+    account.id !== pair.user.id ||
+    account.token !== pair.session.token
+  )
+    return null;
+  return account;
 }
 
 export async function member(db, id) {
-  return db
+  const account = await db
     .prepare(
-      `SELECT u.id,u.name AS displayName,o.moderator,s.expiresAt,s.id AS sessionId,s.token
+      `SELECT (SELECT version FROM identity_cutover WHERE version=2) AS ready,u.id,a.subject,g.epoch,g.generation,u.name AS displayName,o.moderator,s.expiresAt,s.id AS sessionId,s.token
     FROM identity_session s JOIN identity_user u ON s.userId=u.id
-    JOIN identity_owner o ON o.id=u.id WHERE s.id=? AND o.state='active'
-    AND s.expiresAt>? AND u.emailVerified=1`,
+    JOIN identity_owner o ON o.id=u.id
+    LEFT JOIN identity_subject a ON a.ownerId=u.id
+    LEFT JOIN identity_generation g ON g.sessionId=s.id
+    WHERE s.id=? AND o.state='active'
+    AND julianday(s.expiresAt)>julianday('now') AND u.emailVerified=1`,
     )
-    .bind(id, new Date().toISOString())
+    .bind(id)
     .first();
+  if (
+    account &&
+    (!account.ready ||
+      !account.subject ||
+      !account.epoch ||
+      account.generation == null)
+  )
+    throw Error("incomplete identity");
+  return account;
 }
 
-export function view({ id, displayName, moderator, expiresAt }) {
-  return { id, displayName, moderator: Boolean(moderator), expiresAt };
+export function view({ subject, displayName, moderator, expiresAt }) {
+  return { id: subject, displayName, moderator: Boolean(moderator), expiresAt };
 }

@@ -4,12 +4,19 @@ import {
   fixture,
   apply,
   sql,
+  base,
+  forward,
   rollback,
   first,
   second,
   origin,
 } from "./fixtures.mjs";
-import { readSession, mayManage } from "../../services/identity/index.mjs";
+import {
+  readSession,
+  mayManage,
+  authorize,
+  authority,
+} from "../../services/identity/index.mjs";
 
 test("fresh, repeat and roll back local D1", async (t) => {
   const { db, signup } = await fixture(t);
@@ -114,6 +121,8 @@ test("one challenge, one atomic registration and one session even with concurren
   ]);
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 400]);
   assert.equal(await count("identity_session"), 1);
+  assert.equal(await count("identity_subject"), 1);
+  assert.equal(await count("identity_generation"), 1);
   assert.equal(await count("identity_owner"), 1);
   assert.equal((await call("auth/verify", input)).status, 400);
 });
@@ -199,7 +208,7 @@ test("unknown login cannot register, returning member keeps profile, suspension 
   assert.ok(cookie !== a.cookie);
   await db
     .prepare("UPDATE identity_owner SET state='suspended' WHERE id=?")
-    .bind(a.session.id)
+    .bind(a.ownerId)
     .run();
   for (const c of [cookie, a.cookie])
     assert.equal((await call("session", null, { cookie: c })).status, 401);
@@ -245,15 +254,18 @@ test("two owners, capabilities, independent archives, immutable history and dele
           .all()
       ).results,
   });
-  const a = await signup(),
-    b = await signup(second, "ミドリ");
+  const [a, b] = await Promise.all([signup(), signup(second, "ミドリ")]);
   assert.notEqual(a.session.id, b.session.id);
   assert.equal(mayManage(a.session, b.session.id), false);
   assert.equal(mayManage(null, a.session.id), false);
-  assert.equal(mayManage(a.session, a.session.id), true);
+  assert.equal(mayManage(a.session, a.session.id), false);
+  assert.equal(mayManage({ id: a.ownerId }, a.ownerId), false);
+  const principal = await authorize(requestFor(a), env);
+  assert.equal(mayManage(principal, a.ownerId), true);
+  assert.equal(mayManage(principal, b.ownerId), false);
   await db
     .prepare("UPDATE identity_owner SET moderator=1 WHERE id=?")
-    .bind(b.session.id)
+    .bind(b.ownerId)
     .run();
   const get = (who) =>
     readSession(
@@ -280,7 +292,9 @@ test("two owners, capabilities, independent archives, immutable history and dele
     { displayName: "新しい名前" },
     { method: "PATCH", cookie: a.cookie },
   );
-  assert.equal((await edit.json()).displayName, "新しい名前");
+  const edited = await edit.json();
+  assert.equal(edited.displayName, "新しい名前");
+  assert.equal(edited.id, a.session.id);
   assert.equal((await get(b)).displayName, "ミドリ");
   await db
     .prepare(
@@ -289,19 +303,21 @@ test("two owners, capabilities, independent archives, immutable history and dele
     .run();
   await db
     .prepare(
-      "CREATE TRIGGER delete_private AFTER UPDATE OF state ON identity_owner WHEN NEW.state='deleted' BEGIN DELETE FROM test_items WHERE owner=NEW.id AND published=0; END",
+      "CREATE TRIGGER delete_private AFTER UPDATE OF state ON identity_owner WHEN NEW.state='deleted' BEGIN DELETE FROM test_items WHERE owner=NEW.id AND published=0; UPDATE test_items SET owner=NULL WHERE owner=NEW.id; END",
     )
     .run();
   await db
     .prepare(
       "INSERT INTO test_items VALUES('draft',?,0),('public',?,1),('other',?,0)",
     )
-    .bind(a.session.id, a.session.id, b.session.id)
+    .bind(a.ownerId, a.ownerId, b.ownerId)
     .run();
   const archive = await (
     await call("account/export", null, { cookie: a.cookie })
   ).json();
   assert.equal(archive.profile.email, first);
+  assert.equal(archive.profile.id, a.session.id);
+  assert.ok(!JSON.stringify(archive).includes(a.ownerId));
   assert.deepEqual(archive.gallery.map((i) => i.name).sort(), [
     "draft",
     "public",
@@ -317,7 +333,7 @@ test("two owners, capabilities, independent archives, immutable history and dele
   assert.equal(
     await db
       .prepare("SELECT state FROM identity_owner WHERE id=?")
-      .bind(a.session.id)
+      .bind(a.ownerId)
       .first("state"),
     "deleted",
   );
@@ -333,6 +349,12 @@ test("two owners, capabilities, independent archives, immutable history and dele
       .results,
     [{ name: "other" }, { name: "public" }],
   );
+  assert.equal(
+    await db
+      .prepare("SELECT owner FROM test_items WHERE published=1")
+      .first("owner"),
+    null,
+  );
   for (const command of [
     "DELETE FROM identity_audit",
     "UPDATE identity_audit SET event='profile'",
@@ -343,7 +365,7 @@ test("two owners, capabilities, independent archives, immutable history and dele
     (
       await db
         .prepare("SELECT event FROM identity_audit WHERE ownerId=?")
-        .bind(a.session.id)
+        .bind(a.ownerId)
         .all()
     ).results.some((x) => x.event === "deleted"),
   );
@@ -419,4 +441,196 @@ test("existing addresses cannot be renamed by a registration request", async (t)
   const again = await r.json();
   assert.equal(again.id, session.id);
   assert.equal(again.displayName, session.displayName);
+});
+
+function requestFor({ cookie }) {
+  return new Request(origin + "/api/v1/programs", {
+    headers: { Cookie: cookie },
+  });
+}
+
+test("pre-cutover accounts migrate once, active sessions survive, retired owners get no subject", async (t) => {
+  const { db } = await fixture(t);
+  await apply(db, rollback);
+  await apply(db, base);
+  const ids = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  for (const [i, id] of ids.entries()) {
+    await db
+      .prepare(
+        "INSERT INTO identity_user(id,email,emailVerified,name,createdAt,updatedAt) VALUES(?,?,1,'sample','t','t')",
+      )
+      .bind(id, i + "@example.test")
+      .run();
+  }
+  await db.prepare("DELETE FROM identity_user WHERE id=?").bind(ids[2]).run();
+  await db
+    .prepare(
+      "INSERT INTO identity_session(id,userId,token,createdAt,updatedAt,expiresAt) VALUES('s',?,'sample','t','t','2099-01-01T00:00:00.000Z')",
+    )
+    .bind(ids[0])
+    .run();
+  const rows = async () =>
+    (await db.prepare("SELECT * FROM identity_subject ORDER BY ownerId").all())
+      .results;
+  await apply(db, forward);
+  const before = await rows();
+  assert.deepEqual(
+    before.map((a) => a.ownerId),
+    ids.slice(0, 2).sort(),
+  );
+  assert.equal(new Set(before.map((a) => a.subject)).size, 2);
+  for (const a of before) {
+    assert.match(
+      a.subject,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    assert.ok(!ids.includes(a.subject));
+  }
+  assert.equal(
+    await db
+      .prepare("SELECT generation FROM identity_generation WHERE sessionId='s'")
+      .first("generation"),
+    0,
+  );
+  await apply(db, forward);
+  assert.deepEqual(await rows(), before);
+});
+
+test("missing self alias blocks projections and repeated migration cannot issue a replacement", async (t) => {
+  const { db, signup, call } = await fixture(t);
+  const a = await signup();
+  await db.prepare("DELETE FROM identity_subject").run();
+  for (const [path, method] of [
+    ["session", "GET"],
+    ["account/export", "GET"],
+    ["session/renew", "POST"],
+    ["account", "DELETE"],
+  ]) {
+    const r = await call(path, null, { cookie: a.cookie, method });
+    assert.equal(r.status, 503);
+    assert.ok(!(await r.text()).includes(a.ownerId));
+  }
+  await assert.rejects(apply(db, forward), /incomplete identity migration/);
+  assert.equal(
+    await db.prepare("SELECT count(*) n FROM identity_subject").first("n"),
+    0,
+  );
+  assert.equal(
+    await db.prepare("SELECT count(*) n FROM identity_user").first("n"),
+    1,
+  );
+});
+
+test("private commit predicate rejects DTOs, stale generations and revoked roles despite a second session", async (t) => {
+  const { db, env, signup, call } = await fixture(t);
+  const a = await signup();
+  const capture = (who) => authorize(requestFor(who), env);
+  const original = await capture(a);
+  assert.equal(JSON.stringify(original), "{}");
+  assert.throws(
+    () => authority(a.session),
+    (e) => e.status === 401,
+  );
+  assert.throws(
+    () => authority({ ...original }),
+    (e) => e.status === 401,
+  );
+  assert.notEqual(a.session.id, a.ownerId);
+  await db.prepare("CREATE TABLE test_actions(id INTEGER PRIMARY KEY)").run();
+  const write = async (principal, role = 0) => {
+    const { sql, args } = authority(principal);
+    const result = await db
+      .prepare(
+        `INSERT INTO test_actions SELECT NULL FROM (${sql}) WHERE ownerId=? AND moderator>=? RETURNING id`,
+      )
+      .bind(...args, a.ownerId, role)
+      .all();
+    return result.results.length;
+  };
+  await db.prepare("UPDATE identity_challenge SET created=created-61000").run();
+  const b = await signup();
+  assert.equal(b.session.id, a.session.id);
+  const other = await capture(b);
+  assert.equal(await write(original), 1);
+  const key = crypto.randomUUID();
+  for (let i = 0; i < 2; i++) {
+    const r = await call("session/renew", {}, { cookie: a.cookie, key });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).id, a.session.id);
+  }
+  assert.equal(
+    await db
+      .prepare("SELECT sum(generation) n FROM identity_generation")
+      .first("n"),
+    1,
+  );
+  assert.equal(await write(original), 0);
+  assert.equal(await write(other), 1);
+  await db.prepare("UPDATE identity_owner SET moderator=1").run();
+  const renewed = await capture(a);
+  assert.equal(await write(renewed, 1), 1);
+  await db.prepare("UPDATE identity_owner SET moderator=0").run();
+  assert.equal(await write(renewed, 1), 0);
+  assert.equal(
+    (await call("session", null, { cookie: a.cookie, method: "DELETE" }))
+      .status,
+    204,
+  );
+  assert.equal(await write(renewed), 0);
+  assert.equal(await write(other), 1);
+  await db.prepare("UPDATE identity_owner SET state='suspended'").run();
+  assert.equal(await write(other), 0);
+  assert.equal(
+    await db.prepare("SELECT count(*) n FROM test_actions").first("n"),
+    4,
+  );
+});
+
+test("revocation during archive preparation leaves no export event or payload", async (t) => {
+  const { call, signup, db } = await fixture(t, {
+    archive: async (env) => {
+      await env.DB.prepare("DELETE FROM identity_session").run();
+      return ["private"];
+    },
+  });
+  const a = await signup();
+  const r = await call("account/export", null, { cookie: a.cookie });
+  assert.equal(r.status, 401);
+  assert.ok(!(await r.text()).includes("private"));
+  assert.equal(
+    await db
+      .prepare("SELECT count(*) n FROM identity_audit WHERE event='export'")
+      .first("n"),
+    0,
+  );
+});
+
+test("failed retirement rolls back all identity effects before retry", async (t) => {
+  const { call, signup, db } = await fixture(t);
+  const a = await signup();
+  const erase = () =>
+    call("account", null, { cookie: a.cookie, method: "DELETE" });
+  await call("session/renew", {}, { cookie: a.cookie });
+  await db
+    .prepare(
+      "CREATE TRIGGER reject_retirement BEFORE UPDATE OF state ON identity_owner WHEN NEW.state='deleted' BEGIN SELECT RAISE(IGNORE); END",
+    )
+    .run();
+  assert.equal((await erase()).status, 503);
+  assert.equal((await call("session", null, { cookie: a.cookie })).status, 200);
+  await db.prepare("DROP TRIGGER reject_retirement").run();
+  assert.equal((await erase()).status, 204);
+  for (const table of [
+    "user",
+    "subject",
+    "session",
+    "generation",
+    "renewal",
+    "challenge",
+  ]) {
+    assert.equal(
+      await db.prepare("SELECT count(*) n FROM identity_" + table).first("n"),
+      0,
+    );
+  }
 });

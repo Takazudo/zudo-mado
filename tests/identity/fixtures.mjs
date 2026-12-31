@@ -6,7 +6,12 @@ import { createIdentity } from "../../services/identity/index.mjs";
 export const origin = "https://community.example.test";
 export const first = "one@example.test",
   second = "two@example.test";
-export const sql = readFileSync("db/identity/0001_identity.sql", "utf8");
+export const base = readFileSync("db/identity/0001_identity.sql", "utf8");
+export const forward = readFileSync(
+  "db/identity/0002_authorization.sql",
+  "utf8",
+);
+export const sql = base + "\n" + forward;
 export const rollback = readFileSync("tests/identity/rollback.sql", "utf8");
 export function apply(db, script) {
   return db.batch(
@@ -63,6 +68,10 @@ export async function fixture(t, options) {
     if (r.status !== 200) throw Error("verification " + r.status);
     return {
       session: await r.json(),
+      ownerId: await db
+        .prepare("SELECT id FROM identity_user WHERE email=?")
+        .bind(email ?? first)
+        .first("id"),
       cookie: r.headers.get("set-cookie").split(";")[0],
     };
   }

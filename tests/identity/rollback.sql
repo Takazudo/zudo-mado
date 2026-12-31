@@ -1,3 +1,6 @@
+DROP TABLE identity_cutover;
+DROP TABLE identity_generation;
+DROP TABLE identity_subject;
 DROP TABLE identity_renewal;
 DROP TABLE identity_quota;
 DROP TABLE identity_challenge;
