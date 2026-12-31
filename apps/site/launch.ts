@@ -35,6 +35,8 @@ async function verify(
   const { meta } = await unpack(bytes);
   signal.throwIfAborted();
   requireValid(meta.id === id && meta.version === version);
+  if (!local.test(id))
+    requireValid("license" in entry && meta.license === entry.license);
   return { id, version, digest: hash, bytes };
 }
 export async function resolveLaunch(
@@ -85,6 +87,7 @@ export async function resolveLaunch(
   // Public gallery launch only. Never infer owner access from a 200.
   requireValid(entry?.state === "published");
   match(entry, id, version);
+  if (id.startsWith("user/")) requireValid(entry.authorId === id.split("/")[1]);
   const data = await get(base + "/bytes");
   signal.throwIfAborted();
   requireValid(

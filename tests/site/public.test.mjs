@@ -20,6 +20,8 @@ test("public gallery: deny nonpublished or absent state before reading bytes", a
   const bytes = await pack(example);
   const record = {
     id: example.meta.id,
+    authorId: "example",
+    license: example.meta.license,
     version: example.meta.version,
     bytes: bytes.length,
     digest: (await digest(bytes)).toHex(),
@@ -216,6 +218,8 @@ test("public gallery: both routes require binary Content-Type before reading eve
   const bytes = await pack(example);
   const record = {
     id: example.meta.id,
+    authorId: "example",
+    license: example.meta.license,
     version: example.meta.version,
     bytes: bytes.length,
     digest: (await digest(bytes)).toHex(),
