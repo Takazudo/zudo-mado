@@ -31,7 +31,18 @@ A verified resume skips DATA and awaits explicit activation. During trial
 advance the virtual clock with advance(ms) or deliver health independently.
 Reconcile an uncertain activation through hello() and confirm(), never a second
 activation. For a rolled-back installation verify the prior active row before
-RESTORE. A timeout poisons the client after the retry budget is exhausted.
+RESTORE. If the first installation failed on a completely empty target,
+issue RESTORE with the failed claim's boardId, slot and digest. This local
+generation-zero convention checks a retained checksummed identity and all
+128 empty slots. It consumes the record once and returns to idle without
+creating an active program or a healthy report. A factory mirror is repaired
+from its verified original. SELECT and HEALTH check actual stored bytes.
+
+Save the whole begin result across reconnects. It pins the expected program
+ID and version and both firmware versions for confirmation. These additional
+host expectations are excluded from RESUME. A mismatched VERIFY offset
+requires reconnect and reconciliation before activation. After exhausting the retry
+budget, reconnect with a new client.
 
 ## Evidence boundary
 

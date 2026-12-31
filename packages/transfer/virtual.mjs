@@ -18,6 +18,12 @@ function valid(entry) {
   return entry && crc(encode(entry.data)) === entry.sum;
 }
 
+async function intact(item) {
+  if (!item || item.file.length !== item.size) return false;
+  const copy = item.file.slice();
+  return (await hash(copy)) === item.digest && same(copy, item.file);
+}
+
 // Local test target. Empty slot encoding and health responses stay in this harness.
 export class VirtualDevice {
   #slots = Array(128).fill(null);
@@ -29,6 +35,7 @@ export class VirtualDevice {
   #tx;
   #spare;
   #progress;
+  #emptyRollback;
   #deadline;
   #now = 0;
   #state = "idle";
@@ -75,7 +82,22 @@ export class VirtualDevice {
   #move(event) {
     this.#state = step(this.state, event);
   }
+  #pristine() {
+    return (
+      this.generation === 0 &&
+      this.#active === null &&
+      this.#originals.size === 0 &&
+      this.#slots.every((item) => item === null)
+    );
+  }
   #clear() {
+    // On the first failed install there is no previous slot to address.
+    // Retain only the failed identity, never the candidate bytes. Repeated
+    // POWER in rollback must preserve this record until explicit RESTORE.
+    if (this.state === "rollback" && this.#tx && this.#pristine()) {
+      const { boardId, slot, digest } = this.#tx;
+      this.#emptyRollback = record({ boardId, slot, digest });
+    }
     this.#tx = this.#progress = this.#spare = undefined;
   }
   row(index) {
@@ -93,7 +115,8 @@ export class VirtualDevice {
   }
   async seedFactory(slot, bytes) {
     check(
-      !this.#connection &&
+      this.state === "idle" &&
+        !this.#connection &&
         !this.#tx &&
         this.generation === 0 &&
         !this.#slots[slot],
@@ -391,6 +414,20 @@ export class VirtualDevice {
       case 12: {
         const { slot, digest } = p;
         check(Number.isInteger(slot) && slot >= 0 && slot < 128, "RANGE");
+        if (type === 12 && this.state === "rollback" && this.#emptyRollback) {
+          check(!tx && !this.#spare && !this.#progress && this.#pristine());
+          check(valid(this.#emptyRollback), "DIGEST");
+          const saved = this.#emptyRollback.data;
+          check(
+            saved.boardId === p.boardId &&
+              saved.slot === slot &&
+              saved.digest === digest,
+            "STALE",
+          );
+          this.#move("RESTORE");
+          this.#emptyRollback = undefined;
+          return ack();
+        }
         const item = this.#slots[slot];
         check(item && digest === item.digest, "STALE");
         if (type === 11) {
@@ -404,24 +441,24 @@ export class VirtualDevice {
         }
         check(!tx);
         if (type === 12) {
-          if (this.state === "rollback") {
-            check(slot === this.#active);
-            check((await hash(item.file)) === digest, "DIGEST");
-            live();
-            this.#move("RESTORE");
-          } else {
-            const original = this.#originals.get(slot);
-            check(
-              original && (await hash(original.file)) === original.digest,
-              "DIGEST",
-            );
-            live();
-            this.#slots[slot] = structuredClone(original);
-          }
+          const rollback = this.state === "rollback";
+          if (rollback) check(slot === this.#active);
+          const original = this.#originals.get(slot);
+          // Recovery of a factory slot always uses its protected original,
+          // including when its active mirror caused a failed trial.
+          const source = original ?? item;
+          check(rollback || original, "DIGEST");
+          check(source.digest === digest && (await intact(source)), "DIGEST");
+          live();
+          if (original) this.#slots[slot] = structuredClone(original);
+          if (rollback) this.#move("RESTORE");
         } else {
           check(["idle", "active"].includes(this.state));
-          if (type === 9) this.#active = slot;
-          else {
+          if (type === 9) {
+            check(await intact(item), "DIGEST");
+            live();
+            this.#active = slot;
+          } else {
             check(slot >= 100 && slot !== this.#active);
             this.#slots[slot] = null;
           }
@@ -431,7 +468,10 @@ export class VirtualDevice {
       }
       case 14: {
         const ok =
-          ["idle", "active"].includes(this.state) && this.#active !== null;
+          ["idle", "active"].includes(this.state) &&
+          this.#active !== null &&
+          (await intact(this.#slots[this.#active]));
+        live();
         return ack({
           generation: this.generation,
           rpVersion: this.info.rpVersion,

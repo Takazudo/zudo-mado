@@ -1,3 +1,4 @@
+import schema from "../../contracts/graph.schema.json" with { type: "json" };
 import { canonical } from "../contract/index.mjs";
 import {
   frame,
@@ -25,11 +26,59 @@ export function decode(bytes) {
   return object;
 }
 
+const fields = schema.properties.meta.properties;
+const idPattern = new RegExp(fields.id.pattern);
+const versionPattern = new RegExp(fields.version.pattern);
+const isVersion = (value) =>
+  typeof value === "string" && versionPattern.test(value);
+const resumeFields = [
+  "boardId",
+  "target",
+  "slot",
+  "generation",
+  "transferId",
+  "size",
+  "digest",
+];
+
+function validateRow(row, index) {
+  const factory = index < 100;
+  requireState(row?.index === index && row.factory === factory, "RANGE");
+  requireState(
+    typeof row.active === "boolean" && typeof row.name === "string",
+    "FORMAT",
+  );
+  if (row.size === 0) {
+    requireState(
+      row.name === "" &&
+        row.id === null &&
+        row.version === null &&
+        row.digest === null &&
+        !row.active,
+      "FORMAT",
+    );
+    return;
+  }
+  requireState(
+    Number.isInteger(row.size) &&
+      row.size > 0 &&
+      row.size <= 65536 &&
+      row.name.length > 0 &&
+      typeof row.id === "string" &&
+      idPattern.test(row.id) &&
+      isVersion(row.version) &&
+      typeof row.digest === "string" &&
+      /^[0-9a-f]{64}$/.test(row.digest),
+    "FORMAT",
+  );
+}
+
 // Input is a complete exchange supplied by a local byte endpoint. No port discovery.
 export class Client {
   #seq = 0;
   #busy = false;
   #paused = false;
+  #verifySize;
   constructor(exchange, boardId, { model = "MADO", timeout = 1000 } = {}) {
     this.exchange = exchange;
     this.boardId = boardId;
@@ -40,6 +89,9 @@ export class Client {
     requireState(!this.#busy, "BUSY");
     requireState(!this.#paused && (type === 1 || this.board));
     const seq = this.#seq;
+    // A saved host claim also contains local confirmation expectations.
+    if ((type === 6 || type === 7) && data?.target === "program")
+      data = { boardId: data.boardId, transferId: data.transferId };
     const bytes = frame({
       type,
       seq,
@@ -74,6 +126,9 @@ export class Client {
           if (type === 11) return raw;
           if (type === 4)
             requireState(reply.offset === offset + data.length, "STALE");
+          if (type === 5)
+            requireState(reply.offset === this.#verifySize, "STALE");
+          if (type === 3 || type === 8) this.#verifySize = data.size;
           return {
             offset: reply.offset,
             value: reply.payload.length ? decode(reply.payload) : undefined,
@@ -96,7 +151,13 @@ export class Client {
     const { value: b } = await this.request(1);
     this.board = undefined;
     requireState(b.boardId === this.boardId && b.model === this.model, "BOARD");
-    requireState(b.protocol === 1 && b.engine === version, "VERSION");
+    requireState(
+      b.protocol === 1 &&
+        b.engine === version &&
+        isVersion(b.rpVersion) &&
+        isVersion(b.seedVersion),
+      "VERSION",
+    );
     requireState(
       Number.isSafeInteger(b.generation) &&
         b.generation >= 0 &&
@@ -117,17 +178,22 @@ export class Client {
       } = await this.request(2, undefined, slots.length);
       requireState(Array.isArray(rows) && rows.length, "RANGE");
       for (const row of rows) {
-        requireState(
-          row.index === slots.length && row.factory === row.index < 100,
-          "RANGE",
-        );
+        validateRow(row, slots.length);
         slots.push(row);
       }
       if (next === null) {
         requireState(slots.length >= 128, "RANGE");
+        const activeCount = slots.filter((row) => row.active).length;
+        requireState(
+          activeCount === (slots.some((row) => row.size > 0) ? 1 : 0),
+          "STATE",
+        );
         const end = await this.hello();
         requireState(
-          end.generation === start.generation && end.epoch === start.epoch,
+          end.generation === start.generation &&
+            end.epoch === start.epoch &&
+            end.rpVersion === start.rpVersion &&
+            end.seedVersion === start.seedVersion,
           "STALE",
         );
         return slots;
@@ -175,9 +241,19 @@ export class Client {
       },
       digest,
     } = await inspect(bytes, { available: this.board.capabilities });
-    if (row.size) {
+    // Never send replace:true based on an empty row, even if the whole
+    // previous identity was stripped from the response.
+    if (row.size === 0) requireState(replace === false, "STATE");
+    else {
       requireState(replace === true && backup instanceof Uint8Array, "STATE");
-      requireState((await inspect(backup)).digest === row.digest, "STALE");
+      const prior = await inspect(backup);
+      requireState(
+        prior.file.length === row.size &&
+          prior.digest === row.digest &&
+          prior.graph.meta.id === row.id &&
+          prior.graph.meta.version === row.version,
+        "STALE",
+      );
     }
     const claim = {
       boardId: this.boardId,
@@ -190,7 +266,15 @@ export class Client {
     requireState(this.board === snapshot, "STALE");
     requireState(snapshot.freeBytes >= bytes.length, "STORAGE");
     await this.request(3, { ...claim, id, version, replace });
-    return Object.freeze({ ...claim, target: "program" });
+    // Keep the expected work and firmware on the host across reconnects.
+    return Object.freeze({
+      ...claim,
+      target: "program",
+      id,
+      version,
+      rpVersion: snapshot.rpVersion,
+      seedVersion: snapshot.seedVersion,
+    });
   }
   async resume(claim) {
     const { pending } = await this.hello();
@@ -199,7 +283,10 @@ export class Client {
       "STALE",
     );
     const offset = resumeOffset(pending, claim);
-    const reply = await this.request(8, claim);
+    const identity = Object.fromEntries(
+      resumeFields.map((key) => [key, claim[key]]),
+    );
+    const reply = await this.request(8, identity);
     requireState(reply.offset === offset, "STALE");
     return { offset, verified: pending.state === "verifiedPaused" };
   }
@@ -210,22 +297,22 @@ export class Client {
     requireState(
       generation === claim.generation &&
         pending.nextOffset === offset &&
-        [
-          "boardId",
-          "target",
-          "slot",
-          "generation",
-          "transferId",
-          "size",
-          "digest",
-        ].every((key) => pending[key] === claim[key]),
+        resumeFields.every((key) => pending[key] === claim[key]),
       "STALE",
     );
   }
   async stage(claim, input, offset = 0) {
     const bytes = new Uint8Array(input);
-    requireState((await inspect(bytes)).digest === claim.digest, "STALE");
+    requireState(
+      bytes.length === claim.size &&
+        (await inspect(bytes)).digest === claim.digest,
+      "STALE",
+    );
     await this.#checkPending(claim, "staging", offset);
+    requireState(
+      offset <= bytes.length && this.#verifySize === bytes.length,
+      "STALE",
+    );
     while (offset < bytes.length) {
       const data = bytes.slice(offset, offset + 1024);
       offset = (await this.request(4, data, offset)).offset;
@@ -240,15 +327,27 @@ export class Client {
     });
   }
   async confirm(claim) {
+    const initial = this.board;
     const { value: health } = await this.request(14);
     const row = (await this.inventory())[claim.slot];
     requireState(
       claim.boardId === this.boardId &&
-        health.generation === this.board.generation &&
+        claim.target === "program" &&
+        Number.isInteger(claim.slot) &&
+        claim.slot >= 100 &&
+        health?.generation === this.board.generation &&
         health.generation === claim.generation + 1 &&
-        health.rpHealthy &&
-        health.seedHealthy &&
-        row?.active &&
+        health.rpHealthy === true &&
+        health.seedHealthy === true &&
+        ["rpVersion", "seedVersion"].every(
+          (key) =>
+            health[key] === claim[key] &&
+            health[key] === initial[key] &&
+            health[key] === this.board[key],
+        ) &&
+        row?.active === true &&
+        row.id === claim.id &&
+        row.version === claim.version &&
         row.digest === claim.digest &&
         row.size === claim.size,
       "STATE",

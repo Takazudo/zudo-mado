@@ -6,6 +6,7 @@ import { compile, inspect } from "../../sdk/index.mjs";
 import {
   frame,
   readFrame,
+  readExport,
   resumeOffset,
 } from "../../packages/contract/wire.mjs";
 import vectors from "../../contracts/transport.json" with { type: "json" };
@@ -372,4 +373,269 @@ test("rejected direct BEGIN and export requests do not mutate storage", async ()
   assert.equal(d.generation, 1);
   assert.equal(d.row(101).digest, prior);
   assert.equal(d.pending, undefined);
+});
+
+// Exercise semantic checks after framing. Re-encode each edited response with F's CRC.
+function intercept(client, type, edit) {
+  const exchange = client.exchange;
+  client.exchange = async (bytes) => {
+    const raw = await exchange(bytes);
+    if (readFrame(bytes).type !== type) return raw;
+    const response = readFrame(raw);
+    assert.equal(response.type, 15);
+    if (response.payload.length) {
+      const data = decode(response.payload);
+      edit(data);
+      response.payload = encode(data);
+    } else edit(response);
+    return frame(response);
+  };
+}
+
+for (const fault of ["verified-power", "deadline", "load", "torn", "digest"]) {
+  test(
+    "first install can explicitly restore pristine generation zero after " +
+      fault,
+    async () => {
+      const d = new VirtualDevice(),
+        c = connect(d);
+      const first = await c.begin(old, 101);
+      if (fault === "digest") {
+        await c.request(4, old.slice(0, 1024));
+        await c.request(4, old.slice(1024), 1024);
+        d.corruptSpare();
+        await assert.rejects(c.request(5), /DIGEST/);
+      } else {
+        await c.stage(first, old);
+        if (fault === "verified-power") d.power();
+        else {
+          await c.activate(first);
+          if (fault === "deadline") d.advance(5000);
+          if (fault === "load") await d.health({ loaded: false });
+          if (fault === "torn") await d.health({ torn: true });
+        }
+      }
+      assert.equal(d.state, "rollback");
+      d.power();
+      const after = connect(d);
+      const rows = await after.inventory();
+      assert.equal(after.board.generation, 0);
+      assert.equal(after.board.pending, undefined);
+      assert.ok(
+        rows.every(
+          (row) => !row.active && row.digest === null && row.size === 0,
+        ),
+      );
+      await assert.rejects(after.begin(old, 101), /STATE/);
+      await assert.rejects(after.request(12, identity(101, next)), /STALE/);
+      await assert.rejects(after.request(12, identity(100, prior)), /STALE/);
+      await after.request(12, identity(first.slot, first.digest));
+      assert.equal(d.state, "idle");
+      assert.equal(d.generation, 0);
+      assert.equal((await after.request(14)).value.rpHealthy, false);
+      await assert.rejects(after.request(12, identity(101, prior)), /STALE/);
+      const second = await after.begin(fresh, 101);
+      await after.stage(second, fresh);
+      await after.activate(second);
+      await d.health();
+      assert.deepEqual(await after.backup(await after.confirm(second)), fresh);
+      assert.equal(d.generation, 1);
+      save("first-" + fault, d);
+    },
+  );
+}
+
+async function factoryDevice() {
+  const d = new VirtualDevice();
+  const source = example();
+  source.meta.id = "001";
+  const bytes = await compile(source, { factory: true });
+  await d.seedFactory(0, bytes);
+  const c = connect(d);
+  await c.hello();
+  return { d, c, bytes, selected: identity(0, d.row(0).digest) };
+}
+test("SELECT rejects damaged factory bytes and preserves the healthy user selection", async () => {
+  const { d, c, selected } = await factoryDevice();
+  const user = await c.begin(old, 101);
+  await c.stage(user, old);
+  await c.activate(user);
+  await d.health();
+  d.corruptFactoryMirror(0);
+  await assert.rejects(c.request(9, selected), /DIGEST/);
+  assert.equal(d.generation, 1);
+  assert.deepEqual(await c.backup(await c.confirm(user)), old);
+  await c.request(12, selected);
+  await c.request(9, selected);
+  assert.equal(d.generation, 2);
+  assert.equal(d.row(0).active, true);
+});
+test("HEALTH checks actual active mirror bytes", async () => {
+  const { d, c, selected } = await factoryDevice();
+  d.corruptFactoryMirror(0);
+  const { value: h } = await c.request(14);
+  assert.deepEqual([h.rpHealthy, h.seedHealthy], [false, false]);
+  await assert.rejects(c.request(9, selected), /DIGEST/);
+  assert.equal(d.generation, 0);
+});
+test("rollback restores the entire factory mirror from the immutable original", async () => {
+  const { d, c, bytes, selected } = await factoryDevice();
+  const claim = await c.begin(old, 101);
+  await c.stage(claim, old);
+  await c.activate(claim);
+  d.corruptFactoryMirror(0);
+  await d.health({ loaded: false });
+  d.power();
+  const after = connect(d);
+  await after.hello();
+  await assert.rejects(after.backup(d.row(0)), /DIGEST/);
+  await assert.rejects(after.request(12, identity(0, next)), /STALE/);
+  assert.equal(d.state, "rollback");
+  await after.request(12, selected);
+  assert.equal(d.generation, 0);
+  assert.equal(d.state, "idle");
+  const restored = await readExport(
+    d.row(0),
+    readFrame(Uint8Array.fromHex(d.transcript.at(-1).request)).seq + 1,
+    ({ offset }) => after.request(11, selected, offset),
+  );
+  assert.deepEqual(restored, bytes);
+  const { value: h } = await after.request(14);
+  assert.deepEqual([h.rpHealthy, h.seedHealthy], [true, true]);
+  save("factory-repair", d);
+});
+
+test("zero-size occupied LIST row cannot authorize a replacement without backup", async () => {
+  const { d, c } = await setup();
+  intercept(c, 2, ({ slots }) => {
+    const row = slots.find((r) => r.index === 101);
+    if (row) row.size = 0;
+  });
+  await assert.rejects(async () => {
+    const claim = await c.begin(fresh, 101, { replace: true });
+    await c.stage(claim, fresh);
+    await c.activate(claim);
+    await d.health();
+  }, /FORMAT|STATE/);
+  assert.equal(d.generation, 1);
+  assert.equal(d.pending, undefined);
+  assert.deepEqual(await c.backup(d.row(101)), old);
+});
+
+for (const [name, type, mutation] of [
+  ["string RP health", 14, (h) => (h.rpHealthy = "false")],
+  ["string Seed health", 14, (h) => (h.seedHealthy = "false")],
+  ["unexpected RP version", 14, (h) => (h.rpVersion = "2.0.0")],
+  ["unexpected Seed version", 14, (h) => (h.seedVersion = "2.0.0")],
+  ["wrong program ID", 2, (r) => (r.id = "user/example/different")],
+  ["wrong program version", 2, (r) => (r.version = "1.2.0")],
+  ["string active flag", 2, (r) => (r.active = "false")],
+  ["two occupied active slots", 2, (r) => (r.active = true)],
+]) {
+  test("confirmation rejects valid CRC with " + name, async () => {
+    const { d, c } = await factoryDevice();
+    const claim = await c.begin(old, 101);
+    await c.stage(claim, old);
+    await c.activate(claim);
+    await d.health();
+    assert.equal((await c.confirm(claim)).digest, prior);
+    let changed = false;
+    intercept(c, type, (data) => {
+      const target =
+        type === 14
+          ? data
+          : data.slots.find(
+              (row) =>
+                row.index === (name === "two occupied active slots" ? 0 : 101),
+            );
+      if (target) {
+        mutation(target);
+        changed = true;
+      }
+    });
+    await assert.rejects(c.confirm(claim), /STATE|FORMAT|STALE|VERSION/);
+    assert.equal(changed, true);
+    assert.equal(d.generation, 1);
+  });
+}
+
+test("verified ACK must report the complete durable size", async () => {
+  const { d, c, backup } = await setup();
+  const claim = await replace(c, backup);
+  intercept(c, 5, (reply) => {
+    assert.equal(reply.offset, fresh.length);
+    reply.offset = 0;
+  });
+  await assert.rejects(c.stage(claim, fresh), /STALE/);
+  assert.equal(d.state, "verified");
+  assert.equal(d.row(101).digest, prior);
+  await assert.rejects(c.activate(claim), /STATE/);
+  d.disconnect();
+  const again = connect(d);
+  assert.deepEqual(await again.resume(claim), {
+    offset: fresh.length,
+    verified: true,
+  });
+  await again.activate(claim);
+  await d.health();
+  assert.equal((await again.confirm(claim)).digest, next);
+});
+
+test("even a completely blanked inactive row cannot enable replace without backup", async () => {
+  const { d, c, selected } = await factoryDevice();
+  const claim = await c.begin(old, 101);
+  await c.stage(claim, old);
+  await c.activate(claim);
+  await d.health();
+  await c.request(9, selected);
+  const before = d.transcript.length;
+  intercept(c, 2, ({ slots }) => {
+    const row = slots.find((r) => r.index === 101);
+    if (row) Object.assign(row, d.row(102), { index: 101 });
+  });
+  await assert.rejects(c.begin(fresh, 101, { replace: true }), /STATE/);
+  assert.equal(
+    d.transcript
+      .slice(before)
+      .some((t) => readFrame(Uint8Array.fromHex(t.request)).type === 3),
+    false,
+  );
+  assert.equal(d.row(101).digest, prior);
+  assert.equal(d.generation, 2);
+});
+
+test("full-extent resume still checks VERIFY and keeps confirmation fields local", async () => {
+  const d = new VirtualDevice(),
+    c = connect(d);
+  const claim = await c.begin(old, 101);
+  await c.request(4, old.slice(0, 1024));
+  await c.request(4, old.slice(1024), 1024);
+  d.power();
+  const resumed = connect(d);
+  const saved = JSON.parse(JSON.stringify(claim));
+  const { offset, verified } = await resumed.resume(saved);
+  assert.equal(offset, old.length);
+  assert.equal(verified, false);
+  const wire = decode(
+    readFrame(Uint8Array.fromHex(d.transcript.at(-1).request)).payload,
+  );
+  assert.deepEqual(Object.keys(wire).sort(), [
+    "boardId",
+    "digest",
+    "generation",
+    "size",
+    "slot",
+    "target",
+    "transferId",
+  ]);
+  intercept(resumed, 5, (r) => r.offset++);
+  await assert.rejects(resumed.stage(saved, old, offset), /STALE/);
+  assert.equal(d.generation, 0);
+  assert.equal(d.state, "verified");
+  d.disconnect();
+  const again = connect(d);
+  await again.resume(saved);
+  await again.activate(saved);
+  await d.health();
+  assert.deepEqual(await again.backup(await again.confirm(saved)), old);
 });
