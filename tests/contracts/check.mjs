@@ -5,6 +5,7 @@ import "./graph.test.mjs";
 import "./transport.test.mjs";
 import "./adapters.test.mjs";
 import "./gate.test.mjs";
+import "./w-visual-evidence.test.mjs";
 
 mkdirSync(".build", { recursive: true });
 const run = (cmd, ...args) =>
