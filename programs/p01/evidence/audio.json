@@ -1,0 +1,72 @@
+[
+  {
+    "id": "001",
+    "digest": "fa8a5613362218d835a1e1df4ae5e42db01e0af6bfacbac24b9022a8028733ac",
+    "sha256": "19dbf4e651fc25ea9e091d45e6e75d9e5b2a57760a223f7880fc3aceba4a17ac",
+    "peak": 0.9999990463256836,
+    "maxError": 0
+  },
+  {
+    "id": "002",
+    "digest": "c535aa385865c262dcafe292a406c95ae9544745433f9af374d08db0d4f114ce",
+    "sha256": "1f56f0cc27c94104f7b5bf6e07df578e0db08c05054a0ff36336e17e1c695ed0",
+    "peak": 0.30025890469551086,
+    "maxError": 0
+  },
+  {
+    "id": "003",
+    "digest": "e142f3238e9a84670467db3179b291494842901535f260d08d1ea1416cad11c0",
+    "sha256": "ac21f44dd04eee681e9ad2276e3fabad7e000a6c1a8c39b37b87da6b32a4f662",
+    "peak": 0.6127198934555054,
+    "maxError": 0
+  },
+  {
+    "id": "004",
+    "digest": "5542a829f7741b8e7cd7dc46067267c72f715a35fd8df664c85b0f41a4a57e4a",
+    "sha256": "dd547f42d7ab8528b69bb74f210bdefd03b471e936b461da6886c14c88015781",
+    "peak": 0.4686550498008728,
+    "maxError": 0
+  },
+  {
+    "id": "005",
+    "digest": "0f123b2513b2d4639136b84b6b71066b90bcf1e9c00aa427f8ecd5c63c1fe356",
+    "sha256": "4208a3162baac023e644cc329f122a17e8a978a41294218440ec7e7c4383a7ab",
+    "peak": 0.965999960899353,
+    "maxError": 0
+  },
+  {
+    "id": "006",
+    "digest": "69a0996e763e982ad7332b2441ab560a51d323fe8dc3fa93767b7cddc1a887f1",
+    "sha256": "b49896acdc9d6d0cc1da3d086d08d631473278719ffbd2fba5ed4c0c3cba801f",
+    "peak": 0.40908539295196533,
+    "maxError": 0
+  },
+  {
+    "id": "007",
+    "digest": "6aa6ceba6de3a7c45bc590cf2c405aa96e05ca123cf671f55d21ae966d5a427d",
+    "sha256": "a124d817cc74154ee4521b5a490539d317122bc1b81bad7541ebe8e04d868cb1",
+    "peak": 0.9171019196510315,
+    "maxError": 0
+  },
+  {
+    "id": "008",
+    "digest": "e20907af531706007a50c7bf5d3ce3440c92c81b95cf7c0a44812d85bdcbdaf0",
+    "sha256": "cf40a2f6c8ce7c9dead3bb1c68689ffb4931928eddf2ec956353f53337f70a11",
+    "peak": 0.7268353700637817,
+    "maxError": 0
+  },
+  {
+    "id": "009",
+    "digest": "0eb8d91ec2e17f3588e4047ff2f7048c7cf82ab24b671fe577c273492e014340",
+    "sha256": "c2a77af268aef84691c52c37a8d38fe01186c3f658ea0f90d0daab7eeb609127",
+    "peak": 0.5725180506706238,
+    "maxError": 0
+  },
+  {
+    "id": "010",
+    "digest": "696678bb2b8197090fde70288d58504c7e969c15b0e7a35c3e759d688ab9ec0d",
+    "sha256": "390d773c8acfaa5895a9a45246c2be9249320d43ed52d2816564e893b2bc5fc8",
+    "peak": 0.383697509765625,
+    "maxError": 0
+  }
+]
