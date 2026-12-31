@@ -371,6 +371,7 @@ test("community links reject invisible metadata, mismatched authors and stale by
   const env = { DB: {}, PROGRAMS: {} };
   const strong = '"' + communityDigest + '"';
   let record = published;
+  let body = file;
   let tag = strong;
   let visible = true;
   let byteRequests = 0;
@@ -388,15 +389,22 @@ test("community links reject invisible metadata, mismatched authors and stale by
       if (pathname === path) return Response.json(record);
       assert.equal(pathname, path + "/bytes");
       byteRequests++;
-      return new Response(file, { headers: { ETag: tag } });
+      return new Response(body, { headers: { ETag: tag } });
     },
   });
   const get = (suffix) => api(new Request(origin + suffix), env);
   const session = await (await get("/api/v1/session")).json();
   assert.equal(session.id, self);
+  async function requireVisible(response, resource) {
+    if (response.status === 200) return;
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("ETag"), null);
+    assert.equal((await response.arrayBuffer()).byteLength, 0);
+    throw new Error("hidden " + resource);
+  }
   async function resolve(afterMetadata = () => {}) {
     const response = await get(path);
-    assert.equal(response.status, 200, "hidden metadata");
+    await requireVisible(response, "metadata");
     const row = await response.json();
     assert.equal(row.state, "published", "visibility");
     assert.equal(row.id, id, "requested ID");
@@ -404,15 +412,15 @@ test("community links reject invisible metadata, mismatched authors and stale by
     assert.equal(row.authorId, id.split("/")[1], "public namespace");
     afterMetadata();
     const data = await get(path + "/bytes");
-    assert.equal(data.status, 200, "hidden bytes");
+    await requireVisible(data, "bytes");
     assert.equal(data.headers.get("ETag"), '"' + row.digest + '"', "ETag");
     const bytes = new Uint8Array(await data.arrayBuffer());
     assert.equal(bytes.length, row.bytes);
     assert.equal((await digest(bytes)).toHex(), row.digest, "digest");
     const { meta } = await unpack(bytes);
-    assert.equal(meta.id, id);
-    assert.equal(meta.version, version);
-    assert.equal(meta.license, row.license);
+    assert.equal(meta.id, id, "decoded package ID");
+    assert.equal(meta.version, version, "decoded package version");
+    assert.equal(meta.license, row.license, "decoded package license");
     return bytes;
   }
   assert.deepEqual(await resolve(), file);
@@ -440,17 +448,45 @@ test("community links reject invisible metadata, mismatched authors and stale by
   tag = '"' + file.slice(-32).toHex() + '"';
   record = { ...published, digest: file.slice(-32).toHex() };
   await assert.rejects(resolve(), /digest/);
-  record = published;
-  tag = strong;
+
+  // Keep the requested identity and license fixed. Match all transport
+  // fields to the actual replacement so only the inner checks can reject it.
+  async function serve(bytes) {
+    body = bytes;
+    const hash = (await digest(body)).toHex();
+    record = { ...published, bytes: body.length, digest: hash };
+    tag = '"' + hash + '"';
+  }
+  await serve(await pack(communityGraph(otherNamespace)));
+  await assert.rejects(resolve(), {
+    code: "ERR_ASSERTION",
+    message: /^decoded package ID\b/,
+  });
+
+  const relicensed = communityGraph(namespace);
+  relicensed.meta.license = "CC-BY-4.0";
+  await serve(await pack(relicensed));
+  await assert.rejects(resolve(), {
+    code: "ERR_ASSERTION",
+    message: /^decoded package license\b/,
+  });
+
+  const corrupt = file.slice();
+  corrupt[corrupt.length - 1] ^= 1;
+  await serve(corrupt);
+  await assert.rejects(resolve(), { message: "DIGEST" });
+
+  await serve(file);
+  assert.deepEqual(await resolve(), file);
   // G withdraws access between the two reads. Reopening the same link must
   // resolve again, even when an earlier snapshot had a valid ETag.
   await assert.rejects(
     resolve(() => {
       visible = false;
     }),
-    /hidden bytes/,
+    { message: "hidden bytes" },
   );
-  await assert.rejects(resolve(), /hidden metadata/);
+  await assert.rejects(resolve(), { message: "hidden metadata" });
 });
 
 // Contract model only. The fixed entries below are synthetic, never release data.
