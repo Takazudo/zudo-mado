@@ -342,21 +342,35 @@ test("S in W shell with synthetic gallery and F reference, Japanese controls and
         const help = p.getByRole("button", { name: "試聴の手順" });
         await help.focus();
         await p.keyboard.press("Enter");
-        await p.locator("dialog").waitFor();
+        const dialog = p.locator("dialog");
+        await dialog.waitFor();
+        // Escape restores focus natively before W's queued close handler
+        // runs. Observe the handler's return before starting the next Tab.
+        await dialog.evaluate((node) => {
+          node.addEventListener(
+            "close",
+            () => {
+              node.dataset.closed = "yes";
+            },
+            { once: true },
+          );
+        });
         await p.keyboard.press("Escape");
         await p.waitForFunction(
-          () => document.activeElement?.textContent === "試聴の手順",
+          () =>
+            document.querySelector(".studio dialog").dataset.closed === "yes" &&
+            document.activeElement?.textContent === "試聴の手順",
         );
         await p.keyboard.press("Tab");
-        assert.equal(await p.evaluate(() => document.activeElement.id), "view");
-        assert.ok(
-          await p
-            .locator("#view")
-            .evaluate(
-              (b) =>
-                b.matches(":focus-visible") &&
-                parseFloat(getComputedStyle(b).outlineWidth) > 0,
-            ),
+        const focus = await p.locator("#view").evaluate((button) => ({
+          active: document.activeElement.id,
+          visible: button.matches(":focus-visible"),
+          outline: parseFloat(getComputedStyle(button).outlineWidth) > 0,
+        }));
+        assert.deepEqual(
+          focus,
+          { active: "view", visible: true, outline: true },
+          name,
         );
         await p.keyboard.press("Enter");
         assert.equal(await p.getAttribute("canvas", "class"), "soft");
