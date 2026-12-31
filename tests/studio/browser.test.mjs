@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { serve } from "../../apps/studio/local.mjs";
-import { dir } from "./engine.test.mjs";
+import { compile } from "../../sdk/index.mjs";
+import { tone } from "../../apps/studio/engine.mjs";
+import { dir, midiTrace, sendGraph } from "./engine.test.mjs";
 import ref from "../parity/reference.json" with { type: "json" };
 test("Japanese author example on the real worklet, hotplug and offline restart", async (t) => {
   const browser = await chromium.launch();
@@ -262,6 +264,153 @@ test("Japanese author example on the real worklet, hotplug and offline restart",
       empty: true,
     });
     console.log("Studio lifecycle", rate, retirement);
+    await p.reload();
+    await reviewCases(p, rate);
+    assert.deepEqual(errors, []);
     await context.close();
   }
 });
+
+// The page still uses the real worker, K WASM, audio graph and controls.
+// Only the two MIDI endpoints and the imported files are synthetic.
+async function reviewCases(p, rate) {
+  const bytes = await compile(sendGraph());
+  await p.setInputFiles("#program", {
+    name: "send.mado",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(bytes),
+  });
+  await p.waitForFunction(
+    () => document.querySelector("#slots").selectedIndex === 1,
+  );
+  await p.click("#cue");
+  await p.click("#load");
+  // Hold a WAV across startup with the probe selected. A full second makes
+  // the analyser observation independent of a single animation frame.
+  const clip = tone(),
+    wav = Buffer.alloc(44 + 96000);
+  wav.set(clip);
+  for (let i = 1; i < 10; i++) wav.set(clip.subarray(44), 44 + 9600 * i);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  await p.setInputFiles("#file", {
+    name: "probe.wav",
+    mimeType: "audio/wav",
+    buffer: wav,
+  });
+  await p.waitForFunction(
+    () => document.querySelector("#source").value === "file",
+  );
+  await p.selectOption("#source", "probe");
+  await p.click("#start");
+  await p.waitForFunction(
+    () => window.analyser && peak() > 0.17 && peak() < 0.19,
+  );
+  const probe = await p.evaluate(() => peak());
+  await p.selectOption("#source", "file");
+  await p.waitForFunction(() => peak() > 0.25);
+  const selected = await p.evaluate(() => peak());
+  await p.waitForFunction(() => peak() === 0);
+  await p.selectOption("#source", "none");
+  await p.selectOption("#source", "file");
+  await p.waitForFunction(() => peak() > 0.25);
+  const replay = await p.evaluate(() => peak());
+  await p.selectOption("#source", "none");
+  await p.waitForFunction(() => peak() === 0);
+  console.log("Studio retained WAV", rate, { probe, selected, replay });
+
+  await p.evaluate(() => {
+    const input = {
+      id: "keys",
+      state: "connected",
+      name: "keys",
+      close: async () => {},
+    };
+    window.tx = [];
+    window.closes = 0;
+    const output = {
+      id: "synth",
+      state: "connected",
+      name: "synth",
+      send: (m) => tx.push(Array.from(m)),
+      clear() {},
+      async close() {
+        window.closes++;
+      },
+    };
+    Object.defineProperty(navigator, "requestMIDIAccess", {
+      configurable: true,
+      value: async () => ({
+        inputs: new Map([[input.id, input]]),
+        outputs: new Map([[output.id, output]]),
+      }),
+    });
+    window.receive = (packets) => {
+      const timeStamp = performance.now();
+      for (const data of packets)
+        input.onmidimessage({ data, timeStamp, target: input });
+    };
+  });
+  await p.click("#access");
+  await p.selectOption("#in", "keys");
+  await p.selectOption("#out", "synth");
+  await p.click("#enable");
+  await p.evaluate((trace) => receive(trace), midiTrace);
+  await p.waitForFunction(() => tx.length >= 7);
+  assert.deepEqual(await p.evaluate(() => tx), midiTrace);
+  await p.click('[aria-label="C 1"]');
+  await p.click('[aria-label="C 2"]');
+  const engine = "#routes button:last-of-type";
+  await p.click(engine);
+  await p.click("#play");
+  await p.waitForFunction(() => peak() > 0.01 && tx.some((m) => m[0] === 144));
+  for (const external of [false, true]) {
+    if (external) await p.evaluate(() => receive([[252]]));
+    else await p.click("#pause");
+    await p.waitForFunction(
+      (n) =>
+        closes === n &&
+        document.querySelector("#routes [aria-pressed=true]").textContent ===
+          "THRU" &&
+        peak() === 0,
+      external ? 2 : 1,
+    );
+    assert.equal(await p.textContent("#enable"), "出力を有効化");
+    assert.match(await p.textContent("[role=status]"), /演奏停止/);
+    const count = await p.evaluate(() => tx.length);
+    await p.click("#play");
+    const before = await p.evaluate(() =>
+      Number(document.querySelector("canvas").dataset.snapshot),
+    );
+    await p.waitForFunction(
+      (n) =>
+        Number(document.querySelector("canvas").dataset.snapshot) >= n + 9600,
+      before,
+    );
+    assert.equal(await p.evaluate(() => peak()), 0);
+    assert.equal(await p.getAttribute(engine, "aria-pressed"), "false");
+    await p.click(engine);
+    await p.click("#play");
+    await p.waitForFunction(() => peak() > 0.01);
+    assert.equal(await p.evaluate(() => tx.length), count);
+    console.log(
+      "Studio explicit restart",
+      rate,
+      external ? "MIDI" : "sequencer",
+      await p.evaluate(() => ({
+        peak: peak(),
+        closes,
+        route: document.querySelector("#routes [aria-pressed=true]")
+          .textContent,
+      })),
+    );
+    await p.click("#enable");
+    await p.click("#play");
+    await p.waitForFunction(
+      (n) => tx.slice(n).some((m) => m[0] === 144),
+      count,
+    );
+  }
+  await p.click("#stop");
+  await p.waitForFunction(() => ac.state === "closed");
+}

@@ -1,7 +1,9 @@
+// ZM1 types 11–14 are clock, Start, Continue and Stop.
+const realtime = [0xf8, 0xfa, 0xfb, 0xfc];
 export function parseMidi(data, channel) {
   const [status, a, b] = data;
-  const global = { 248: 11, 250: 12, 251: 13, 252: 14 }[status];
-  if (global && data.length === 1) return [global, 0, 0, 0];
+  const index = realtime.indexOf(status);
+  if (index >= 0 && data.length === 1) return [11 + index, 0, 0, 0];
   const ch = status & 15,
     kind = status >> 4;
   if (
@@ -30,7 +32,9 @@ export class Output {
   }
   send([t, c, a, b]) {
     let data;
-    if (t === 11) data = [248];
+    if (t >= 11 && t <= 14) data = [realtime[t - 11]];
+    else if (t === 16) data = [0xa0 + c, a, b];
+    else if (t === 17) data = [0xc0 + c, a];
     else if (t === 9) data = [224 + c, (a + 8192) & 127, (a + 8192) >> 7];
     else if (t === 10) data = [208 + c, a];
     else if (t === 6 || t === 7 || t === 8)

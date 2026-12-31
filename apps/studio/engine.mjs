@@ -65,15 +65,17 @@ export class Engine {
     if (data.midi !== undefined)
       this.flags = (this.flags & ~24) | (data.midi ? 8 : 16);
     if (data.play !== undefined) this.start = data.play ? this.first : -1;
-    if (data.source) this.source = data.source;
     if (data.file) {
       const f = decodeWav(data.file);
       this.file = {
         ...f,
         view: new DataView(f.pcm.buffer, f.pcm.byteOffset, f.pcm.byteLength),
       };
-      this.source = "file";
-      this.origin = this.first;
+    }
+    // A fresh worker can receive a retained WAV while another source is active.
+    if (data.source || data.file) {
+      this.source = data.source ?? "file";
+      if (this.source === "file") this.origin = this.first;
     }
     if ("asset" in data) {
       const code = this.k.attach(data.slot, data.asset);
@@ -125,7 +127,10 @@ export class Engine {
       s = this.first;
     k.input.fill(0);
     v.setBigUint64(0, BigInt(s), true);
+    // K consumes STOP at its event sample, even when MIDI places it mid-slice.
+    const stop = this.events.find((e) => e.at < s + 16 && e.event[0] === 14);
     for (let j = 0; j < 16; j++) {
+      if (stop?.at === s + j) this.start = -1;
       const n = s + j,
         t = n - this.start,
         step = Math.floor(t / 6000) % 16;
@@ -166,6 +171,7 @@ export class Engine {
     const code = k.step();
     if (code) throw Error(errors[code]);
     this.first += 16;
+    if (stop) emit({ stopped: stop.at });
     for (let i = 0; i < 32; i++) {
       const x = o.getFloat32(4 * i, true);
       if (!Number.isFinite(x) || Math.abs(x) > 1) throw Error("OUTPUT");

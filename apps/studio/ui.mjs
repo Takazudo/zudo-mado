@@ -102,10 +102,16 @@ function mount(root, entry, signal, author) {
   const event = (event, t = performance.now()) =>
     send({ event, time: performance.timeOrigin + t });
   const running = () => session?.ready && live();
+  function showRoute() {
+    show(
+      `再生中 ・ ${session.context.sampleRate} Hz ・ ${buttons[route].textContent}`,
+    );
+  }
   function setRoute(n) {
     route = n;
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === n)));
     send({ route: n, mix: $("#mix").value / 100 });
+    if (running()) showRoute();
   }
   function release() {
     const old = output;
@@ -141,6 +147,17 @@ function mount(root, entry, signal, author) {
     show(reason + " ・ THRU");
   }
   function update(d) {
+    if (d.stopped !== undefined) {
+      // K STOP resets routing and MIDI. The host owns the external release ledger.
+      release();
+      setRoute(0);
+      send({ midi: false });
+      for (const b of cells) b.classList.remove("current");
+      show(
+        "演奏停止 ・ THRU に戻りました。作品を鳴らすには MIX または ENGINE を選んでください。",
+      );
+      return;
+    }
     if (d.sent) {
       try {
         output?.send(d.sent);
@@ -222,13 +239,13 @@ function mount(root, entry, signal, author) {
           cv,
           grid,
           source: $("#source").value,
-          file: $("#source").value === "file" ? file : null,
+          file,
         });
         for (const [slot, asset] of assets)
           if (entry.meta.slots[slot]) send({ slot, asset });
         worker.postMessage({ port: link.port2 }, [link.port2]);
         node.connect(c.destination);
-        show("再生中 ・ " + c.sampleRate + " Hz");
+        showRoute();
       };
       worker.postMessage({ module, init: entry, rate: c.sampleRate });
     } catch (e) {
@@ -361,6 +378,7 @@ function mount(root, entry, signal, author) {
   $("#play").onclick = () => {
     if (!running()) return show("先に音声開始を押してください");
     send({ play: true, event: [12] });
+    showRoute();
   };
   $("#pause").onclick = () => {
     send({ play: false, event: [14] });

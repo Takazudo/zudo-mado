@@ -11,7 +11,7 @@ import { Engine, tone } from "../../apps/studio/engine.mjs";
 import { parseMidi, Output } from "../../apps/studio/midi.mjs";
 import { createEngine, decodeWav } from "../../sdk/index.mjs";
 import { trace } from "../../sdk/example.mjs";
-import { encode } from "../../sdk/harness.mjs";
+import { encode, parity } from "../../sdk/harness.mjs";
 import ref from "../parity/reference.json" with { type: "json" };
 import { serve } from "../../apps/studio/local.mjs";
 const hash = (x) => createHash("sha256").update(x).digest("hex");
@@ -204,4 +204,149 @@ test("sample indexed CV preserves short pulses across slices and MIDI ordinals",
   );
   engine.step(samples, 0, () => {});
   assert.equal(engine.input.getInt16(12, true), 1000);
+});
+
+// Reproduce the three #48 review cases with the same K binary as the loopback page.
+async function fixture(graph = example()) {
+  const bytes = await compile(graph);
+  const engine = new Engine(
+    await createEngine(readFileSync(dir + "/core.wasm"), bytes),
+  );
+  const messages = [];
+  function advance(frames) {
+    let peak = 0;
+    const samples = new Float32Array(32);
+    for (let i = 0; i < frames; i += 16) {
+      engine.step(samples, 0, (d) => {
+        if (!d.frame) messages.push(d);
+      });
+      for (const value of samples) peak = Math.max(peak, Math.abs(value));
+    }
+    return peak;
+  }
+  return { engine, messages, advance, bytes };
+}
+
+for (const midi of [false, true])
+  test(
+    (midi ? "MIDI" : "sequencer") +
+      " STOP requires explicit route and MIDI re-enable",
+    async () => {
+      const { engine, advance, messages } = await fixture();
+      const grid = new Uint8Array(128);
+      grid[32] = grid[33] = 1;
+      engine.admit({
+        route: 2,
+        mix: 1,
+        midi: true,
+        play: true,
+        grid,
+        event: [12],
+      });
+      const first = advance(12000);
+      const stopAt = engine.first + (midi ? 7 : 0);
+      engine.admit(
+        midi
+          ? { event: parseMidi([252], -1), at: stopAt }
+          : { play: false, event: [14] },
+      );
+      advance(160);
+      const stopped = messages.filter((m) => m.stopped !== undefined);
+      const playhead = engine.start;
+      messages.length = 0;
+      engine.admit({ play: true, event: [12] });
+      const dry = advance(12000);
+      assert.equal(messages.filter((m) => m.sent).length, 0);
+      engine.admit({ route: 2, mix: 1, play: true, event: [12] });
+      const wet = advance(12000);
+      assert.equal(messages.filter((m) => m.sent).length, 0);
+      engine.admit({ midi: true, play: true, event: [12] });
+      advance(12000);
+      console.log("STOP", midi ? "MIDI" : "sequencer", {
+        first,
+        dry,
+        wet,
+        stopped,
+        playhead,
+      });
+      assert.ok(first > 0.1 && wet > 0.1);
+      assert.equal(dry, 0);
+      assert.deepEqual(
+        messages.filter((m) => m.sent).map((m) => m.sent[0]),
+        [6, 7, 6, 7],
+      );
+      assert.deepEqual(stopped, [{ stopped: stopAt }]);
+      assert.equal(playhead, -1);
+    },
+  );
+test("WAV survives probe selection at startup and restarts from the first frame", async () => {
+  const { engine, advance } = await fixture();
+  const file = tone();
+  engine.admit({ source: "probe", file });
+  const probe = advance(6400);
+  engine.admit({ source: "file" });
+  const selected = advance(4800);
+  assert.equal(advance(160), 0);
+  engine.admit({ source: "none" });
+  advance(160);
+  engine.admit({ source: "file" });
+  const replay = advance(4800);
+  engine.admit({ file });
+  const reload = advance(4800);
+  console.log("WAV", { probe, selected, replay, reload });
+  assert.ok(Math.abs(probe - 0.18) < 1e-6);
+  assert.ok(reload > 0.35);
+  assert.equal(selected, reload);
+  assert.equal(replay, reload);
+});
+export function sendGraph() {
+  const graph = example();
+  graph.nodes.push({
+    op: "send",
+    mode: 0,
+    value: 0,
+    inputs: [{ node: graph.nodes.findIndex((n) => n.op === "midi"), port: 0 }],
+  });
+  return graph;
+}
+export const midiTrace = [
+  [0xa3, 62, 91],
+  [0xc5, 48],
+  [0xfa],
+  [0xfb],
+  [0xb2, 1, 80],
+  [0xf8],
+  [0xd9, 120],
+];
+test("explicit midi to send transmits every K output byte in order", async () => {
+  const { engine, advance, messages, bytes } = await fixture(sendGraph());
+  const input = midiTrace;
+  const events = input.map((data, i) => {
+    const [type, channel, a, b] = parseMidi(data, -1);
+    return { type, channel, a, b, at: i * 64 };
+  });
+  const { events: native } = await parity(
+    bytes,
+    { samples: 512, controls: [{ at: 0, midi: true }], events },
+    { dir },
+  );
+  engine.admit({ midi: true });
+  for (const { type, channel, a, b, at } of events)
+    engine.admit({ event: [type, channel, a, b], at });
+  advance(512);
+  const sent = messages.filter((m) => m.sent);
+  const transmitted = [];
+  const out = new Output({ send: (msg) => transmitted.push(msg) });
+  for (const d of sent) out.send(d.sent);
+  console.log("MIDI send", {
+    native: native.length,
+    wasm: sent.length,
+    transmitted: transmitted.length,
+  });
+  assert.equal(native.length, 7);
+  assert.deepEqual(
+    sent.map((m) => [m.at, ...m.sent]),
+    native.map((e) => [e.at, e.type, e.channel, e.a, e.b]),
+  );
+  assert.deepEqual(transmitted, input);
 });
