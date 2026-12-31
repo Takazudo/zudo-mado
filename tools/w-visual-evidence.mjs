@@ -539,16 +539,28 @@ export function validate(dir, stage) {
 }
 
 const pins = {
+  foundationBase: "7ceec3e1b662b3b4f3ca841ea5312226cd79181f",
   base: "9e3b652a44b6616510624a994d25c3f4e16153eb",
   head: "0249553efc6fe83112e7e9e630e9127b8177254f",
   tree: "a9d3ca9ea850b9416d83995de7e32bfeb2b3a4c0",
-  merge: "f7717b0c7295fbb0682b4770789e827614a0dd6c",
+  merge: "7ceec3e1b662b3b4f3ca841ea5312226cd79181f",
   reference: "32777a7549ee61333a80266d21dcbc0077e1e476",
   mise: "8136a942406dbe008a5766ee59b796b043ea309aa2836b21b6c0c31eb3fd1144",
 };
 const env = process.env;
 function run(cwd, cmd, ...args) {
   return execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
+}
+export function verifyAcceptedW(w, parents, mergeTree) {
+  eq(w, {
+    head: pins.head,
+    tree: pins.tree,
+    base: pins.base,
+    mergeBase: pins.base,
+    merge: pins.merge,
+  });
+  eq(parents, [pins.base, pins.head]);
+  eq(mergeTree, pins.tree);
 }
 function sources() {
   const git = (dir, ...args) => run(dir, "git", ...args);
@@ -565,7 +577,7 @@ function sources() {
     f.workflowRef,
     /^Takazudo\/zudo-mado\/\.github\/workflows\/verify\.yml@refs\/pull\/[1-9]\d*\/merge$/,
   );
-  eq(f.base, pins.base);
+  eq(f.base, pins.foundationBase);
   eq(f.merge, env.GITHUB_SHA);
   eq(f.workflow, f.merge);
   f.workflowDigest = sha(
@@ -588,15 +600,11 @@ function sources() {
     mergeBase: git("candidate", "merge-base", pins.base, pins.head),
     merge: rev("candidate", pins.merge),
   };
-  eq(w, {
-    head: pins.head,
-    tree: pins.tree,
-    base: pins.base,
-    mergeBase: pins.base,
-    merge: pins.merge,
-  });
-  eq(rev("candidate", pins.merge + "^2"), w.head);
-  eq(rev("candidate", pins.merge + "^{tree}"), w.tree);
+  verifyAcceptedW(
+    w,
+    git("candidate", "show", "-s", "--format=%P", pins.merge).split(" "),
+    rev("candidate", pins.merge + "^{tree}"),
+  );
   const reference = rev("reference");
   eq(reference, pins.reference);
   for (const d of ["candidate", "reference", "foundation"])
@@ -611,7 +619,9 @@ export function bindRun(f, run, api) {
   const pr = api("pulls/45");
   eq(pr.head.sha, pins.head);
   eq(pr.base.sha, pins.base);
-  eq(pr.state, "open");
+  eq(pr.base.ref, "main");
+  eq(pr.state, "closed");
+  eq(pr.merged, true);
   eq(pr.merge_commit_sha, pins.merge);
   const owner = api("pulls/" + f.workflowRef.split("/").at(-2));
   eq(owner.state, "open");

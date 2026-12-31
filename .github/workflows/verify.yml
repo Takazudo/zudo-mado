@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: candidate
-          ref: refs/pull/45/merge
+          ref: 7ceec3e1b662b3b4f3ca841ea5312226cd79181f
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -108,7 +108,7 @@ jobs:
       - name: Check review boundaries before installing tools
         shell: bash
         run: |
-          test "$(git -C candidate rev-parse HEAD)" = f7717b0c7295fbb0682b4770789e827614a0dd6c
+          test "$(git -C candidate rev-parse HEAD)" = 7ceec3e1b662b3b4f3ca841ea5312226cd79181f
           git -C candidate checkout --detach 0249553efc6fe83112e7e9e630e9127b8177254f
           node foundation/tools/w-visual-evidence.mjs preflight
           mkdir "$RUNNER_TEMP/w-mise"

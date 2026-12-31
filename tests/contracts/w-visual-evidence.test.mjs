@@ -20,6 +20,7 @@ import {
   validate,
   mapping,
   bindRun,
+  verifyAcceptedW,
 } from "../../tools/w-visual-evidence.mjs";
 
 function chunk(type, data) {
@@ -368,8 +369,30 @@ test("visual pairs reject swapped environments, leaked fields, bad mappings and 
   }
 });
 
-test("bind the live F and W PRs and exact job attempt before sealing", () => {
-  const base = "9e3b652a44b6616510624a994d25c3f4e16153eb";
+const acceptedW = {
+  head: "0249553efc6fe83112e7e9e630e9127b8177254f",
+  tree: "a9d3ca9ea850b9416d83995de7e32bfeb2b3a4c0",
+  base: "9e3b652a44b6616510624a994d25c3f4e16153eb",
+  mergeBase: "9e3b652a44b6616510624a994d25c3f4e16153eb",
+  merge: "7ceec3e1b662b3b4f3ca841ea5312226cd79181f",
+};
+
+test("accepted W requires both ordered parents and the exact reviewed trees", () => {
+  const { head, tree, base } = acceptedW;
+  const parents = [base, head];
+  verifyAcceptedW(acceptedW, parents, tree);
+  for (const key of Object.keys(acceptedW)) {
+    const wrong = { ...acceptedW, [key]: "0".repeat(40) };
+    assert.throws(() => verifyAcceptedW(wrong, parents, tree));
+  }
+  for (const wrong of [[head, base], [base], [base, head, tree], [base, tree], [tree, head]]) {
+    assert.throws(() => verifyAcceptedW(acceptedW, wrong, tree));
+  }
+  assert.throws(() => verifyAcceptedW(acceptedW, parents, head));
+});
+
+test("bind merged W, live F and exact job attempt before sealing", () => {
+  const base = acceptedW.merge;
   const f = {
     head: "a".repeat(40),
     base,
@@ -385,10 +408,11 @@ test("bind the live F and W PRs and exact job attempt before sealing", () => {
   };
   const data = {
     "pulls/45": {
-      state: "open",
-      base: { sha: base },
-      head: { sha: "0249553efc6fe83112e7e9e630e9127b8177254f" },
-      merge_commit_sha: "f7717b0c7295fbb0682b4770789e827614a0dd6c",
+      state: "closed",
+      merged: true,
+      base: { ref: "main", sha: acceptedW.base },
+      head: { sha: acceptedW.head },
+      merge_commit_sha: acceptedW.merge,
     },
     "pulls/999": {
       state: "open",
@@ -407,6 +431,11 @@ test("bind the live F and W PRs and exact job attempt before sealing", () => {
     { ...run, jobId: 17 },
   );
   for (const mutate of [
+    (d) => (d["pulls/45"].state = "open"),
+    (d) => (d["pulls/45"].merged = false),
+    (d) => (d["pulls/45"].base.ref = "other"),
+    (d) => (d["pulls/45"].merge_commit_sha = f.merge),
+    (d) => (d["pulls/999"].base.sha = acceptedW.base),
     (d) => (d["pulls/45"].head.sha = f.head),
     (d) => (d["pulls/45"].base.sha = f.head),
     (d) => (d["pulls/999"].merge_commit_sha = f.head),
