@@ -12,29 +12,21 @@ export async function readSession(request, env) {
 
 async function renew(env, account, key) {
   const db = env.DB;
-  const now = Date.now(),
-    time = new Date(now).toISOString();
-  const expiry = new Date(now + lifetime * 1000).toISOString();
+  const expiry = new Date(Date.now() + lifetime * 1000).toISOString();
   const hash = await fingerprint(env, "renew", account.sessionId, key);
   const id = account.sessionId;
   const proof = original(account);
-  const [, mutation] = await db.batch([
-    db
-      .prepare(
-        `INSERT INTO identity_renewal(sessionId,requestKey,expiresAt)
-      SELECT ?,?,? WHERE EXISTS(${proof.sql})
-      ON CONFLICT DO NOTHING`,
-      )
-      .bind(id, hash, expiry, ...proof.args),
-    db
-      .prepare(
-        `UPDATE identity_session SET expiresAt=?,updatedAt=? WHERE id=? AND changes()=1 RETURNING 1`,
-      )
-      .bind(expiry, time, id),
-  ]);
-  // A real renewal advances generation once. Replays must still match
-  // the generation presented at entry and never refresh the cookie.
-  const changed = mutation.results.length;
+  // The insert trigger applies and verifies the expiry update in this
+  // statement. Only an existing key may replay without a new generation.
+  const inserted = await db
+    .prepare(
+      `INSERT INTO identity_renewal(sessionId,requestKey,expiresAt)
+       SELECT ?,?,? WHERE EXISTS(${proof.sql})
+       ON CONFLICT(sessionId,requestKey) DO NOTHING RETURNING 1`,
+    )
+    .bind(id, hash, expiry, ...proof.args)
+    .first();
+  const changed = inserted ? 1 : 0;
   const final = original({
     ...account,
     generation: account.generation + changed,

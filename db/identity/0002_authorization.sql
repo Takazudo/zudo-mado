@@ -119,3 +119,13 @@ BEGIN
     JOIN identity_owner o ON o.id=u.id WHERE s.id=NEW.sessionId;
   SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'missing renewal result') END;
 END;
+
+-- A new receipt must change exactly its own session. A key conflict inserts
+-- nothing, so a replay cannot extend expiry, advance generation or log again.
+CREATE TRIGGER IF NOT EXISTS identity_apply_renewal AFTER INSERT ON identity_renewal
+BEGIN
+  UPDATE identity_session
+    SET expiresAt=NEW.expiresAt, updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    WHERE id=NEW.sessionId;
+  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'incomplete session renewal') END;
+END;

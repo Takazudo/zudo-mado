@@ -637,6 +637,33 @@ test("failed retirement rolls back all identity effects before retry", async (t)
   }
 });
 
+async function identitySnapshot(db) {
+  const tables = [
+    "user",
+    "session",
+    "subject",
+    "generation",
+    "challenge",
+    "renewal",
+    "verify_result",
+    "renew_result",
+    "owner",
+    "audit",
+    "quota",
+    "cutover",
+  ];
+  return Promise.all(
+    tables.map(
+      async (table) =>
+        (
+          await db
+            .prepare("SELECT * FROM identity_" + table + " ORDER BY rowid")
+            .all()
+        ).results,
+    ),
+  );
+}
+
 test("silently skipped challenge deletion aborts retirement and preserves the other account", async (t) => {
   const { db, call, signup, challenge } = await fixture(t);
   const a = await signup();
@@ -649,29 +676,7 @@ test("silently skipped challenge deletion aborts retirement and preserves the ot
   );
   await db.prepare("UPDATE identity_challenge SET created=created-61000").run();
   await challenge(first);
-  const tables = [
-    "user",
-    "session",
-    "subject",
-    "generation",
-    "challenge",
-    "renewal",
-    "verify_result",
-    "renew_result",
-    "owner",
-    "audit",
-  ];
-  const snapshot = async () =>
-    Promise.all(
-      tables.map(
-        async (table) =>
-          (
-            await db
-              .prepare("SELECT * FROM identity_" + table + " ORDER BY rowid")
-              .all()
-          ).results,
-      ),
-    );
+  const snapshot = () => identitySnapshot(db);
   const before = await snapshot();
   await db
     .prepare(
@@ -777,6 +782,79 @@ for (const route of ["auth/verify", "session/renew"]) {
       const revoked = await repeat();
       assert.equal(revoked.status, route === "auth/verify" ? 400 : 401);
       assert.equal(revoked.headers.has("set-cookie"), false);
+    },
+  );
+}
+
+for (const [mode, fault] of [
+  ["silently skipped", "RAISE(IGNORE)"],
+  ["aborted", "RAISE(ABORT,'expiry rejected')"],
+]) {
+  test(
+    mode + " expiry update rolls back the renewal and permits same-key retry",
+    async (t) => {
+      const { db, signup, call } = await fixture(t);
+      const a = await signup();
+      const b = await signup(second, "ミドリ");
+      const key = crypto.randomUUID();
+      const renew = () => call("session/renew", {}, { cookie: a.cookie, key });
+      const get = async (who) =>
+        (await call("session", null, { cookie: who.cookie })).json();
+      const effects = () =>
+        db
+          .prepare(
+            `SELECT
+      (SELECT count(*) FROM identity_renewal) AS receipts,
+      (SELECT count(*) FROM identity_renew_result) AS snapshots,
+      (SELECT count(*) FROM identity_audit WHERE event='renew') AS audits,
+      (SELECT sum(generation) FROM identity_generation) AS generations`,
+          )
+          .first();
+      await db
+        .prepare(
+          `CREATE TRIGGER reject_expiry BEFORE UPDATE OF expiresAt ON identity_session
+        BEGIN SELECT ${fault}; END`,
+        )
+        .run();
+      const before = await identitySnapshot(db);
+      assert.equal(before.length, 12);
+      const failed = await renew();
+      const failureEffects = await effects();
+      assert.deepEqual(
+        { status: failed.status, ...failureEffects },
+        { status: 503, receipts: 0, snapshots: 0, audits: 0, generations: 0 },
+      );
+      assert.equal(failed.headers.has("set-cookie"), false);
+      assert.ok(
+        JSON.stringify(await identitySnapshot(db)) === JSON.stringify(before),
+      );
+      assert.deepEqual(await get(a), a.session);
+      assert.deepEqual(await get(b), b.session);
+      await db.prepare("DROP TRIGGER reject_expiry").run();
+      const retry = await renew();
+      assert.equal(retry.status, 200);
+      assert.ok(retry.headers.has("set-cookie"));
+      const renewed = await retry.json();
+      assert.equal(renewed.id, a.session.id);
+      assert.ok(renewed.expiresAt > a.session.expiresAt);
+      assert.deepEqual(await get(a), renewed);
+      assert.deepEqual(await effects(), {
+        receipts: 1,
+        snapshots: 1,
+        audits: 1,
+        generations: 1,
+      });
+      const committed = await identitySnapshot(db);
+      assert.ok(JSON.stringify(committed) !== JSON.stringify(before));
+      const replay = await renew();
+      assert.equal(replay.status, 200);
+      assert.equal(replay.headers.has("set-cookie"), false);
+      assert.deepEqual(await replay.json(), renewed);
+      assert.ok(
+        JSON.stringify(await identitySnapshot(db)) ===
+          JSON.stringify(committed),
+      );
+      assert.deepEqual(await get(b), b.session);
     },
   );
 }
