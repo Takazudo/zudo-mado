@@ -108,8 +108,8 @@ jobs:
       - name: Check review boundaries before installing tools
         shell: bash
         run: |
-          test "$(git -C candidate rev-parse HEAD)" = 7396cf6a918878820e47712625f42c0892872ea0
-          git -C candidate checkout --detach ef8525c39acd31f4910a72d988eea93296d4458a
+          test "$(git -C candidate rev-parse HEAD)" = f7717b0c7295fbb0682b4770789e827614a0dd6c
+          git -C candidate checkout --detach 0249553efc6fe83112e7e9e630e9127b8177254f
           node foundation/tools/w-visual-evidence.mjs preflight
           mkdir "$RUNNER_TEMP/w-mise"
           echo "MISE_DATA_DIR=$RUNNER_TEMP/w-mise" >> "$GITHUB_ENV"
@@ -168,7 +168,7 @@ jobs:
         run: node foundation/tools/w-visual-evidence.mjs seal
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: w-visual-ef8525c-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: w-visual-0249553-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/w-success/
           if-no-files-found: error
           retention-days: 7

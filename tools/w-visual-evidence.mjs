@@ -1,4 +1,4 @@
-// Independent contract for #45 ef8525c. Never derive the allowlist from run output.
+// Independent contract for #45 0249553. Never derive the allowlist from run output.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -539,10 +539,10 @@ export function validate(dir, stage) {
 }
 
 const pins = {
-  base: "aac1d03cf92fbf3e78c31943830fc4814f2b8fba",
-  head: "ef8525c39acd31f4910a72d988eea93296d4458a",
-  tree: "d491c5e5313e361b0b2d9ebcdf162b22a1c2ac49",
-  merge: "7396cf6a918878820e47712625f42c0892872ea0",
+  base: "9e3b652a44b6616510624a994d25c3f4e16153eb",
+  head: "0249553efc6fe83112e7e9e630e9127b8177254f",
+  tree: "a9d3ca9ea850b9416d83995de7e32bfeb2b3a4c0",
+  merge: "f7717b0c7295fbb0682b4770789e827614a0dd6c",
   reference: "32777a7549ee61333a80266d21dcbc0077e1e476",
   mise: "8136a942406dbe008a5766ee59b796b043ea309aa2836b21b6c0c31eb3fd1144",
 };

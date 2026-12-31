@@ -369,7 +369,7 @@ test("visual pairs reject swapped environments, leaked fields, bad mappings and 
 });
 
 test("bind the live F and W PRs and exact job attempt before sealing", () => {
-  const base = "aac1d03cf92fbf3e78c31943830fc4814f2b8fba";
+  const base = "9e3b652a44b6616510624a994d25c3f4e16153eb";
   const f = {
     head: "a".repeat(40),
     base,
@@ -387,8 +387,8 @@ test("bind the live F and W PRs and exact job attempt before sealing", () => {
     "pulls/45": {
       state: "open",
       base: { sha: base },
-      head: { sha: "ef8525c39acd31f4910a72d988eea93296d4458a" },
-      merge_commit_sha: "7396cf6a918878820e47712625f42c0892872ea0",
+      head: { sha: "0249553efc6fe83112e7e9e630e9127b8177254f" },
+      merge_commit_sha: "f7717b0c7295fbb0682b4770789e827614a0dd6c",
     },
     "pulls/999": {
       state: "open",
