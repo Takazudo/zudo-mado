@@ -540,6 +540,31 @@ test("S in W shell with synthetic gallery and F reference, Japanese controls and
         assert.equal(await last.getAttribute("aria-pressed"), "true");
         await p.click("#clear");
         assert.equal(await last.getAttribute("aria-pressed"), "false");
+        if (width === 360 && !hasTouch) {
+          // A real failure in the release ledger must still block W.
+          await p.evaluate(() => {
+            const port = {
+              id: "synthetic",
+              name: "Test",
+              state: "connected",
+              async close() {
+                throw Error("MIDI release failed");
+              },
+            };
+            Object.defineProperty(navigator, "requestMIDIAccess", {
+              value: async () => ({
+                inputs: new Map([[port.id, port]]),
+                outputs: new Map(),
+              }),
+            });
+          });
+          await p.click("#access");
+          await p.selectOption("#in", "synthetic");
+          await p.click('nav a[href="/programs"]');
+          await p
+            .getByText("終了を確認できないため、操作を停止しました。")
+            .waitFor();
+        }
         if (width === 360 && hasTouch) {
           await p.evaluate(() =>
             Object.defineProperty(navigator, "requestMIDIAccess", {
@@ -876,4 +901,81 @@ test("SDK demo in browser requires two gestures, plays, stops, retries and waits
     assert.deepEqual(errors, []);
     await p.close();
   }
+});
+
+test("SDK demo in browser recovers from all three canvas setup failures but blocks on close rejection", async (t) => {
+  const origin = await built();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const p = await browser.newPage({ locale: "ja", serviceWorkers: "block" });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.goto(origin + "/studio");
+  const demo = p.getByRole("button", { name: "SDKデモ・光のものさしを試す" });
+  await demo.waitFor();
+  await p.evaluate(() => {
+    // W's preliminary canvas check succeeds. Fail only the actual detached
+    // Studio canvas, and only on the next attempt.
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (...args) {
+      if (this.closest(".studio") && window.failCanvas) {
+        const mode = window.failCanvas;
+        window.failCanvas = null;
+        if (mode === "null") return null;
+        if (mode === "throw") throw Error("getContext");
+        const ctx = get.apply(this, args);
+        ctx.createImageData = () => {
+          throw Error("createImageData");
+        };
+        return ctx;
+      }
+      return get.apply(this, args);
+    };
+    const Audio = window.AudioContext;
+    window.opened = 0;
+    window.AudioContext = class extends Audio {
+      constructor() {
+        super({ sampleRate: 48000 });
+        window.opened++;
+      }
+      async close() {
+        await super.close();
+        throw Error("Audio release failed");
+      }
+    };
+  });
+  for (const mode of ["null", "throw", "image"]) {
+    for (const target of ["/", "/programs"]) {
+      await p.evaluate((mode) => {
+        window.failCanvas = mode;
+      }, mode);
+      await demo.click();
+      await p.getByText(/LED 表示を準備できませんでした/).waitFor();
+      assert.equal(await p.evaluate(() => opened), 0);
+      assert.equal(await p.locator(".studio").count(), 0);
+      assert.ok(await demo.isEnabled());
+      assert.ok(await demo.evaluate((b) => b === document.activeElement));
+      await p.click('header a[href="' + target + '"]');
+      await p.locator("main h1").waitFor();
+      assert.equal(new URL(p.url()).pathname, target);
+      assert.doesNotMatch(await p.textContent("main"), /終了を確認できない/);
+      assert.equal(await p.evaluate(() => opened), 0);
+      await p.click('nav a[href="/studio"]');
+      await demo.waitFor();
+    }
+    console.log("Studio canvas recovery", mode, "home and programs");
+  }
+  await p.evaluate(() => {
+    window.failCanvas = "image";
+  });
+  await demo.click();
+  await p.getByText(/LED 表示を準備できませんでした/).waitFor();
+  await demo.click();
+  await p.waitForSelector("#start");
+  assert.equal(await p.evaluate(() => opened), 0);
+  await p.click("#start");
+  await p.waitForSelector("canvas[data-snapshot]");
+  await p.click('header a[href="/"]');
+  await p.getByText("終了を確認できないため、操作を停止しました。").waitFor();
+  assert.deepEqual(errors, []);
 });

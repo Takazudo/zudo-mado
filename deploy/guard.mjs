@@ -5,6 +5,11 @@ export function checkRevision(env, checkout, main) {
   assert.equal(env.GITHUB_ACTIONS, "true");
   assert.equal(env.GITHUB_REPOSITORY, "Takazudo/zudo-mado");
   assert.equal(env.GITHUB_EVENT_NAME, "push");
+  assert.equal(
+    env.GITHUB_RUN_ATTEMPT,
+    "1",
+    "only the first attempt may deploy",
+  );
   assert.equal(env.GITHUB_REF, "refs/heads/main");
   assert.equal(
     env.GITHUB_WORKFLOW_REF,

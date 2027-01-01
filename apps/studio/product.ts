@@ -2,7 +2,7 @@ import type { Dispose, Page } from "../../packages/contract/routes";
 import { button, notice, details, label } from "../../packages/ui/index";
 import { snapshot } from "./launch.mjs";
 import { loadDemo } from "./demo.mjs";
-import { mount } from "./ui.mjs";
+import { DrawingUnavailable, mount } from "./ui.mjs";
 import { runtime } from "./runtime.mjs";
 import "./style.css";
 
@@ -67,6 +67,14 @@ export const studio: Page = async (root, url, launch, signal) => {
   const heading = document.createElement("h1");
   heading.textContent = "試聴室";
   panel.append(heading, message, actions);
+  function retry(text: string) {
+    if (lifetime.aborted) return;
+    const error = notice(text + "もう一度お試しください。", true);
+    message.replaceWith(error);
+    message = error;
+    tryDemo.disabled = false;
+    tryDemo.focus();
+  }
   tryDemo.onclick = (event) => {
     if (
       !event.isTrusted ||
@@ -82,20 +90,18 @@ export const studio: Page = async (root, url, launch, signal) => {
       try {
         demo = await loadDemo(lifetime);
       } catch {
-        if (!lifetime.aborted) {
-          const error = notice(
-            "デモを確認できませんでした。もう一度お試しください。",
-            true,
-          );
-          message.replaceWith(error);
-          message = error;
-          tryDemo.disabled = false;
-          tryDemo.focus();
-        }
+        retry("デモを確認できませんでした。");
         return;
       }
-      if (!lifetime.aborted)
+      if (lifetime.aborted) return;
+      try {
         dispose = await openStudio(root, demo, lifetime, true);
+      } catch (error) {
+        // Canvas setup precedes resource acquisition. A release failure must
+        // still reject the original promise and block the next W mount.
+        if (!(error instanceof DrawingUnavailable)) throw error;
+        retry(error.message);
+      }
     })();
     // Preserve the original rejection for W's disposal barrier.
     void pending.catch(() => {

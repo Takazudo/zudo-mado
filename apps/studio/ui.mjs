@@ -2,6 +2,9 @@ import { decodeWav } from "../../sdk/index.mjs";
 import { tone } from "./engine.mjs";
 import { parseMidi, Output } from "./midi.mjs";
 
+// Only raised while the detached Studio has no listeners, audio or MIDI.
+export class DrawingUnavailable extends Error {}
+
 export function mount(root, entry, signal, runtime, author, demo = false) {
   if (signal.aborted) return () => {};
   const box = document.createElement("div");
@@ -32,9 +35,15 @@ export function mount(root, entry, signal, runtime, author, demo = false) {
   const $ = (s) => box.querySelector(s),
     buttons = [...$("#routes").querySelectorAll("button")],
     status = $("[role=status]"),
-    canvas = $("canvas"),
-    ctx = canvas.getContext("2d"),
+    canvas = $("canvas");
+  let ctx, image;
+  try {
+    ctx = canvas.getContext("2d");
+    if (!ctx) throw Error("Canvas 2D unavailable");
     image = ctx.createImageData(64, 32);
+  } catch (cause) {
+    throw new DrawingUnavailable("LED 表示を準備できませんでした。", { cause });
+  }
   const cv = new Int16Array(16),
     grid = new Uint8Array(128),
     cells = [],
