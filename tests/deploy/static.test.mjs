@@ -129,14 +129,12 @@ test("packaged Static Assets serve only known pages and revalidate mutable files
     JSON.parse(readFileSync(root + "/" + output + "/config.json")),
     { buildContext: { mode: "production", isPreview: false } },
   );
+  // Keep the existing Custom Domain outside CI, even in the staged output.
   assert.deepEqual(config.worker, {
     name: "zudo-mado",
     compatibilityDate: "2026-12-17",
     workersDev: false,
     previewUrls: false,
-    domains: [
-      { hostname: new URL(origin).hostname, production: true, previews: false },
-    ],
     env: { ASSETS: { type: "assets" } },
     assets: { htmlHandling: "none", notFoundHandling: "none" },
   });

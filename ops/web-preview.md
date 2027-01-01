@@ -10,11 +10,11 @@ Verify の全レーン成功後にのみ、所有リポジトリの main push �
 
 M が main 反映前に次を確認します。
 
-- 対象アカウントの専用 Worker 名は `zudo-mado`。新規作成の場合は名前が空いていること、既存の場合は他の用途、別ドメイン、トラフィック分割、管理外の設定差分がないことを確認します。既存なら現在の Worker 版と正常な Git SHA を控えます。
-- 同じアカウントの有効なゾーンで対象ホストと DNS に競合がなく、HTTPS が利用できることを確認します。cf 1.1.0 は非対話時に競合した DNS や割当先を置き換え得るため、専用のホストと Worker を維持します。workers.dev、版 URL、カスタムドメインの preview は無効です。
+- [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) で既存の専用 Worker `zudo-mado` の Settings → Domains & Routes を確認します。ゾーン `zudolab.dev` の Custom Domain `zudo-mado.zudolab.dev` だけを production に割り当て、workers.dev、版 URL、カスタムドメインの preview は無効のまま維持します。トラフィック分割がないことを確認し、現在の Worker 版と正常な Git SHA を控えます。
+- CI は既存の割り当てを維持するため、`worker.domains` と経路を更新するトリガーを設定しません。`--no-provision` だけでは設定済みのトリガーの書き込みを防げません。割り当ての変更が必要な場合は管理担当が別途扱います。
 - GitHub の Settings → Environments → `site-production` で配備元を main に限定します。`CLOUDFLARE_ACCOUNT_ID` は Environment variables に対象の Account ID を小文字の16進数32文字で登録します。Zone ID、引用符、空白、改行は含めません。同名のシークレットは使用しません。
-- `CLOUDFLARE_API_TOKEN` は Environment secrets に登録します。対象アカウントでの Worker 作成・更新と対象ゾーンのカスタムドメイン設定に必要な権限に限定します。値はログや PR に記載しません。
-- 通常の main 更新で cf deploy が版を発行します。新規 Worker も対象です。既存版の取得を成功条件にせず、追加のリソースは自動作成しません。dry-run では実アカウントの権限、DNS 競合、証明書の発行は確認できません。
+- `CLOUDFLARE_API_TOKEN` は Environment secrets に登録し、[既存 Worker の更新に必要な Editor 権限](https://developers.cloudflare.com/workers/authorization/workers/) を `zudo-mado` に限定します。CI にゾーンや DNS の書き込み権限は不要です。値はログや PR に記載しません。
+- 通常の main 更新で cf deploy が版を発行します。dry-run では実アカウントの権限、配信先、証明書を確認できません。アップロード後に失敗した場合も新しい版が有効なことがあるため、実際の配備履歴と公開内容を照合します。
 
 ## アカウント設定の事前確認と初回配備の復旧
 
