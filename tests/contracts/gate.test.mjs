@@ -411,17 +411,22 @@ test("Verify shares a real comparison commit across both target branches", (t) =
 test("Web Preview requires the owned main push and all Verify lanes", () => {
   const yaml = readFileSync(".github/workflows/verify.yml", "utf8");
   const call = "./.github/workflows/deploy-mado.yml";
+  const forwarding =
+    "    secrets:\n      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}";
   assert.equal(yaml.split(call).length, 2);
   assert.doesNotMatch(
-    yaml,
-    /workflow_dispatch|pull_request_target|secrets:|secrets\./,
+    yaml.replace(forwarding, ""),
+    /workflow_dispatch|pull_request_target|\bsecrets\b|CLOUDFLARE_/i,
   );
   assert.match(yaml, /lane: \$\{\{ fromJSON\(needs.plan.outputs.jobs\) \}\}/);
   const job = yaml.split("\n  web-preview:\n")[1].trimEnd();
   const [header, body] = job.split("    if: >-\n");
   assert.equal(header, "    needs: [plan, verify]\n");
   const [condition, permissions] = body.split("\n    permissions:\n");
-  assert.equal(permissions, "      contents: read\n    uses: " + call);
+  assert.equal(
+    permissions,
+    "      contents: read\n    uses: " + call + "\n" + forwarding,
+  );
   const clauses = condition.trim().split(/\s+&&\s+/);
   const push = {
     "github.repository": "Takazudo/zudo-mado",

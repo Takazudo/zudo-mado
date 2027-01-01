@@ -96,7 +96,7 @@ test("workflow isolates credentials and deploys only a successful package by ID 
   const yaml = readFileSync(".github/workflows/deploy-mado.yml", "utf8");
   assert.match(
     yaml,
-    /^on:\n  workflow_call:\n\npermissions:\n  contents: read\n/im,
+    /^on:\n  workflow_call:\n    secrets:\n      CLOUDFLARE_API_TOKEN:\n        required: true\n\npermissions:\n  contents: read\n\njobs:\n/m,
   );
   assert.doesNotMatch(
     yaml,
@@ -124,13 +124,15 @@ test("workflow isolates credentials and deploys only a successful package by ID 
     /artifact-ids: .*needs\.package\.outputs\.artifact[\s\S]*needs\.package\.outputs\.digest[\s\S]*sha256sum -c -[\s\S]*git\/ref\/heads\/main[\s\S]*node deploy\/guard.mjs[\s\S]*deploy --prebuilt --mode production --no-provision/,
   );
   assert.doesNotMatch(
-    yaml.split("- name: Publish only")[0],
-    /CLOUDFLARE_|secrets\./,
+    yaml.split("\njobs:\n")[1].split("- name: Publish only")[0],
+    /CLOUDFLARE_|\bsecrets\b/i,
   );
   assert.doesNotMatch(release, /package\.mjs|tools\/bootstrap/);
-  assert(
-    release.includes(
-      "CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}",
-    ),
+  assert.deepEqual(
+    release.split("\n").filter((line) => /CLOUDFLARE_|\bsecrets\b/i.test(line)),
+    [
+      "          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}",
+      "          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}",
+    ],
   );
 });
