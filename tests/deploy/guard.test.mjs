@@ -9,6 +9,7 @@ const event = {
   GITHUB_REPOSITORY: "Takazudo/zudo-mado",
   GITHUB_REF: "refs/heads/main",
   GITHUB_EVENT_NAME: "push",
+  GITHUB_RUN_ATTEMPT: "1",
   GITHUB_WORKFLOW_REF:
     "Takazudo/zudo-mado/.github/workflows/verify.yml@refs/heads/main",
   GITHUB_SHA: head,
@@ -28,6 +29,18 @@ test("publish only a verified, current main push", () => {
   const stale = "b".repeat(40);
   assert.throws(() => checkRevision(event, head, stale), /superseded/);
   assert.throws(() => checkRevision(event, stale, head), /checkout/);
+});
+
+test("reject reruns even on current main and accept a fresh push after a fix", () => {
+  for (const attempt of ["2", "10", undefined]) {
+    assert.throws(
+      () =>
+        checkRevision({ ...event, GITHUB_RUN_ATTEMPT: attempt }, head, head),
+      /first attempt/,
+    );
+  }
+  const fix = "c".repeat(40);
+  checkRevision({ ...event, GITHUB_SHA: fix }, fix, fix);
 });
 
 test("fail closed for absent production settings", () => {
@@ -53,6 +66,9 @@ test("workflow isolates credentials and deploys only a successful package by ID 
     /workflow_dispatch|pull_request|secrets: inherit|--force/,
   );
   const [build, release] = yaml.split("\n  production:\n");
+  // A production-only rerun can reuse the successful package's outputs.
+  for (const job of [build, release])
+    assert.match(job, /^    if: >-\n      github\.run_attempt == '1' &&$/m);
   assert.match(build, /github\.event\.after == github\.sha/);
   assert.match(
     build,
