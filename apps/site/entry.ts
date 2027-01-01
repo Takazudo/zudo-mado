@@ -1,2 +1,4 @@
 import { start } from "./main";
-start();
+import { studio } from "../studio/product";
+
+start({ studio });

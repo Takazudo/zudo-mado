@@ -341,3 +341,121 @@ test("adding an entry alone cannot promote I/O checks to full H", (t) => {
   put("hardware/tool/build.test.mjs", probe);
   reject("H", /Unexecuted owner tests/);
 });
+
+test("Verify shares a real comparison commit across both target branches", (t) => {
+  const yaml = readFileSync(".github/workflows/verify.yml", "utf8");
+  assert.match(
+    yaml,
+    /pull_request:\n    branches: \[main, develop\]\n  push:\n    branches: \[main, develop\]/,
+  );
+  assert.match(yaml, /permissions:\n  contents: read\nconcurrency:/);
+  assert.match(
+    yaml,
+    /BASE: \$\{\{ github.event.pull_request.base.sha \|\| github.event.before \}\}/,
+  );
+  assert.match(yaml, /base: \$\{\{ steps.plan.outputs.base \}\}/);
+  assert.match(
+    yaml,
+    /verify:\n    needs: plan[\s\S]*BASE: \$\{\{ needs.plan.outputs.base \}\}[\s\S]*present "\$BASE"/,
+  );
+  const script = yaml.match(
+    /- id: plan\n        run: \|\n([\s\S]+?)          jobs=\$\(node tools\/check.mjs matrix "\$BASE"\)/,
+  )[1];
+  const { cwd, git } = sandbox(t);
+  const zero = "0".repeat(40);
+  function check(event, base, expected) {
+    writeFileSync(cwd + "/output", "");
+    const result = spawnSync("bash", ["-ec", script], {
+      cwd,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        BASE: base,
+        GITHUB_EVENT_NAME: event,
+        GITHUB_OUTPUT: "output",
+      },
+    });
+    if (!expected) return assert.notEqual(result.status, 0);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      readFileSync(cwd + "/output", "utf8").trim(),
+      "base=" + expected,
+    );
+  }
+  const commit = () => {
+    git(
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "fixture",
+    );
+    return git("rev-parse", "HEAD");
+  };
+  const root = commit();
+  check("push", zero, null);
+  git("update-ref", "refs/remotes/origin/main", root);
+  check("push", zero, root);
+  const parent = commit();
+  commit();
+  check("push", zero, parent);
+  check("push", root, root);
+  check("pull_request", root, root);
+  check("pull_request", zero, null);
+  check("push", "a".repeat(40), null);
+});
+
+test("Web Preview requires the owned main push and all Verify lanes", () => {
+  const yaml = readFileSync(".github/workflows/verify.yml", "utf8");
+  const call = "./.github/workflows/deploy-mado.yml";
+  assert.equal(yaml.split(call).length, 2);
+  assert.doesNotMatch(
+    yaml,
+    /workflow_dispatch|pull_request_target|secrets:|secrets\./,
+  );
+  assert.match(yaml, /lane: \$\{\{ fromJSON\(needs.plan.outputs.jobs\) \}\}/);
+  const job = yaml.split("\n  web-preview:\n")[1].trimEnd();
+  const [header, body] = job.split("    if: >-\n");
+  assert.equal(header, "    needs: [plan, verify]\n");
+  const [condition, permissions] = body.split("\n    permissions:\n");
+  assert.equal(permissions, "      contents: read\n    uses: " + call);
+  const clauses = condition.trim().split(/\s+&&\s+/);
+  const push = {
+    "github.repository": "Takazudo/zudo-mado",
+    "github.event_name": "push",
+    "github.run_attempt": "1",
+    "github.ref": "refs/heads/main",
+    "github.event.after": "current",
+    "github.sha": "current",
+    "needs.plan.result": "success",
+    "needs.verify.result": "success",
+  };
+  const allowed = (change) => {
+    const context = { ...push, ...change };
+    return clauses.every((clause) => {
+      const [, key, literal, ref] = clause.match(
+        /^([\w.]+) == (?:'([^']+)'|(github\.sha))$/,
+      );
+      return context[key] === (literal ?? context[ref]);
+    });
+  };
+  assert.ok(allowed({}));
+  assert.ok(allowed({ "github.event.after": "fix", "github.sha": "fix" }));
+  for (const change of [
+    { "github.repository": "fork/zudo-mado" },
+    { "github.event_name": "pull_request" },
+    { "github.event_name": "workflow_dispatch" },
+    { "github.run_attempt": "2" },
+    { "github.ref": "refs/heads/develop" },
+    { "github.ref": "refs/tags/main" },
+    { "github.event.after": "other" },
+    { "github.sha": "other" },
+  ])
+    assert.equal(allowed(change), false, JSON.stringify(change));
+  for (const job of ["plan", "verify"])
+    for (const result of ["failure", "cancelled", "skipped"])
+      assert.equal(allowed({ ["needs." + job + ".result"]: result }), false);
+});

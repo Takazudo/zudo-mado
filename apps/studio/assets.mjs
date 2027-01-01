@@ -1,5 +1,8 @@
 import { build as bundle } from "vite";
 import { build } from "../../sdk/build.mjs";
+import { example } from "../../sdk/example.mjs";
+import { compile, createEngine } from "../../sdk/index.mjs";
+import { verifyDemo } from "./demo.mjs";
 import { runtime } from "./runtime.mjs";
 import { createHash } from "node:crypto";
 import {
@@ -12,7 +15,7 @@ import {
 import { resolve } from "node:path";
 
 // Called after W's bundle, in a clean output directory. Return only the
-// public runtime inventory. No programs, author modules or SDK build tree.
+// public runtime inventory. Only the pinned SDK example, no author modules or build tree.
 export async function studioAssets(dir) {
   mkdirSync(".build", { recursive: true });
   const tmp = mkdtempSync(resolve(".build/studio-k-"));
@@ -57,7 +60,11 @@ export async function studioAssets(dir) {
         throw Error("Studio requires standalone modules");
       emit(path, chunk.code);
     }
-    emit(runtime.wasm, readFileSync(tmp + "/core.wasm"));
+    const core = readFileSync(tmp + "/core.wasm");
+    const demo = await verifyDemo(await compile(example()));
+    await createEngine(core, demo.bytes);
+    emit(runtime.wasm, core);
+    emit(runtime.demo, demo.bytes);
     return pins;
   } finally {
     rmSync(tmp, { recursive: true, force: true });

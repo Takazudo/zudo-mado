@@ -11,7 +11,7 @@ export async function checked(bytes, factory = false) {
   };
 }
 
-// W resolves the source. S never fetches a program or infers trust from the URL.
+// W resolves Launch. Never fetch a program or infer trust from its URL.
 export async function snapshot(url, launch) {
   const ids = url.searchParams.getAll("id"),
     versions = url.searchParams.getAll("v");

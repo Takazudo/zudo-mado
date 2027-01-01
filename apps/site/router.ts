@@ -1,3 +1,4 @@
+import { invitation } from "./preview";
 import type { Pages, Dispose } from "../../packages/contract/routes";
 import { route } from "../../packages/contract/routes.mjs";
 import { resolveLaunch, type Entry } from "./launch.ts";
@@ -51,6 +52,14 @@ export function router(
             : null;
         const page = key && pages[key];
         if (!page) {
+          if (target.pathname === "/programs") {
+            host.replaceChildren(root);
+            return invitation(
+              root,
+              "プログラム",
+              "収録作品は準備中です。スタジオでは SDK のサンプルを試せます。",
+            );
+          }
           const names: Partial<Record<keyof Pages, string>> = {
             studio: "スタジオ",
             device: "実機接続",
@@ -78,6 +87,13 @@ export function router(
               ? await resolveLaunch(target, signal, catalog)
               : undefined;
           if (signal.aborted) return;
+          if (key === "studio") {
+            // Studio requires image allocation and pixel writes. Surface an
+            // unavailable renderer through the same recoverable route error.
+            const context = document.createElement("canvas").getContext("2d");
+            if (!context) throw Error("Canvas unavailable");
+            context.putImageData(context.createImageData(1, 1), 0, 0);
+          }
           host.replaceChildren(root, status);
           const cleanup = await page(root, target, launch, signal);
           if (typeof cleanup !== "function") {
