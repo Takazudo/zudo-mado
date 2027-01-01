@@ -1,0 +1,35 @@
+# MADO Web Preview の配備
+
+#27 の初回は `https://zudo-mado.zudolab.dev` のみ。正式な2サイト、D/I、アカウント登録、作品の公開、メール、D1、R2、機器の検証は別作業です。
+
+## main への接続
+
+F が Verify の全レーン成功後にのみ、所有リポジトリの main push から `./.github/workflows/deploy-mado.yml` を呼びます。入力と secrets の引き継ぎは不要です。PR、develop、手動実行は配備しません。production は環境 `site-production` と同一の concurrency group で直列化し、実行直前の main が異なる場合は停止します。
+
+M が main 反映前に次を確認します。
+
+- 対象アカウントの専用 Worker 名は `zudo-mado`。新規作成の場合は名前が空いていること、既存の場合は他の用途、別ドメイン、トラフィック分割、管理外の設定差分がないことを確認します。既存なら現在の Worker 版と正常な Git SHA を控えます。
+- 同じアカウントの有効なゾーンで対象ホストと DNS に競合がなく、HTTPS が利用できることを確認します。cf 1.1.0 は非対話時に競合した DNS や割当先を置き換え得るため、専用のホストと Worker を維持します。workers.dev、版 URL、カスタムドメインの preview は無効です。
+- `site-production` への配備元を main に限定します。対象アカウントの `CLOUDFLARE_ACCOUNT_ID` は環境変数または同名の環境シークレットで指定し、変数を優先します。`CLOUDFLARE_API_TOKEN` は環境シークレットです。対象アカウントでの Worker 作成・更新と対象ゾーンのカスタムドメイン設定に必要な権限に限定します。値はログや PR に記載しません。
+- 通常の main 更新で cf deploy が版を発行します。新規 Worker も対象です。既存版の取得を成功条件にせず、追加のリソースは自動作成しません。dry-run では実アカウントの権限、DNS 競合、証明書の発行は確認できません。
+
+## 資格情報なしでの検証
+
+新しい作業ディレクトリを使い、ルート README の固定 Node 26.15.0、Corepack 0.37.0、pnpm 11.29.1 を準備します。
+
+```sh
+corepack pnpm install --frozen-lockfile
+bash tools/bootstrap.sh
+source tools/sdk-env.sh
+node tools/check.mjs L
+npm install --prefix .build/cli --no-save --ignore-scripts --no-audit --no-fund cf@1.1.0
+node deploy/package.mjs .build/cli/node_modules/.bin/cf
+```
+
+L は分離した配信テストと CLI の dry-run を実行します。最終行は W の `node apps/site/build.mjs` を実行し、同時生成した `.build/site-inventory.json`、実ファイル、フォント等の表示、シェルの SW 版、SDK デモと WASM の読み込みを確認します。既存の出力があれば停止します。ハッシュ付きの JS・CSS・フォントだけを長期保存します。通常のファイルは Static Assets 優先で配信し、未一致の GET と HEAD は共通ルートの画面だけを index.html へ解決します。
+
+配備対象は `.build/mado-release/.cloudflare/output` のみです。Build Output v1 に公開ファイルと ASSETS だけを参照するルート処理を格納し、cf で検査します。production は同じ run の artifact ID と SHA-256 を照合し、この出力を再ビルドせずに使用します。
+
+## 反映の確認と戻し方
+
+M が HTTPS で `/version.json` の commit と inventory を配備ジョブの記録に照合し、`/` と `/studio` の直接表示、SDK デモ、WASM、モジュールの MIME、SW の更新を確認します。`/api`、`/__fixture/`、未知のファイルは 404 です。失敗時はジョブと版を記録します。反映済みなら直前の正常なソースへ戻す変更をレビューし、通常の main 更新と同じ確認を行います。古い run の再実行、強制上書き、データの削除は行いません。
