@@ -2,28 +2,33 @@ import { decodeWav } from "../../sdk/index.mjs";
 import { tone } from "./engine.mjs";
 import { parseMidi, Output } from "./midi.mjs";
 
-export function mount(root, entry, signal, runtime, author) {
+export function mount(root, entry, signal, runtime, author, demo = false) {
   if (signal.aborted) return () => {};
   const box = document.createElement("div");
   box.className = "studio";
   box.dataset.density = "compact";
+  if (demo) box.dataset.demo = "lantern";
   box.innerHTML = `<header><div class="row"><h1>MADO / 試聴室</h1><select aria-label="配色" id="theme"><option value="system">システム</option><option value="light">ライト</option><option value="dark">ダーク</option></select></div><div id="title"></div><small id="hash"></small></header>
  <section><canvas width="64" height="32" aria-label="LED 64×32"></canvas>
  <div class="row"><button id="view" aria-pressed="false">拡散表示</button><output id="clock">0 samples</output></div>
  L <meter max="1"></meter><br>R <meter max="1"></meter></section>
  <section><h2>01　音声</h2><div class="row" data-density="standard"><button class="primary" id="start">音声開始</button><button id="stop">停止</button><button id="reset">リセット</button><button id="panic">パニック</button></div>
  <div class="row" id="routes"><button>THRU</button><button>MIX</button><button>ENGINE</button><input id="mix" type="range" aria-label="ミックス" value="50"></div>
- <div class="row"><select aria-label="ステレオ入力" id="source"><option value="none">無音</option><option value="probe">左右テスト音</option><option value="file">WAV</option></select><label>ステレオ入力 <input type="file" id="file" accept=".wav"></label></div>
+ ${demo ? '<div class="row"><button id="note">仮想ノート C4</button></div>' : `<div class="row"><select aria-label="ステレオ入力" id="source"><option value="none">無音</option><option value="probe">左右テスト音</option><option value="file">WAV</option></select><label>ステレオ入力 <input type="file" id="file" accept=".wav"></label></div>`}
  <div class="row" id="enc"></div><small>ホイール・上下ドラッグ・矢印で回転、クリックまたは空白で押下</small>
  <p role="status">停止中 ・ THRU</p><small id="hint">音声開始後、MIX または ENGINE を選び、作品の入力を操作してください。</small></section>
  <section class="wide"><h2>02　入力 A–P　/　mV</h2><div class="rack"></div></section>
  <section class="wide"><div class="row"><h2>03　シーケンサー　120 BPM</h2><button id="play">開始</button><button id="pause">演奏停止</button><button id="clear">クリア</button></div><div class="pattern"></div></section>
- <section><h2>04　作品と仮想 USB</h2><div id="imports"></div>
+ ${
+   demo
+     ? ""
+     : `<section><h2>04　作品と仮想 USB</h2><div id="imports"></div>
  <div class="row"><select id="slots" aria-label="作品スロット"></select><button id="cue">キュー</button><button id="load">切替</button></div>
  <div class="row"><select aria-label="素材スロット" id="assets"></select><button id="mock">合成 WAV</button><button id="remove">抜去</button></div><label>素材 WAV <input id="wav" type="file" accept=".wav"></label><p id="usb"><span id="usb-state"></span><span id="asset-warning"></span></p></section>
  <section><h2>05　MIDI</h2><button id="note">仮想ノート C4</button> <button id="access">MIDI を許可</button><p id="info"></p>
  <div class="row"><select aria-label="入力ポート" id="in"><option value="">入力なし</option></select><select aria-label="チャンネル" id="channel"></select></div>
- <div class="row"><select aria-label="出力ポート" id="out"><option value="">出力なし</option></select><button id="enable">出力を有効化</button></div></section>`;
+ <div class="row"><select aria-label="出力ポート" id="out"><option value="">出力なし</option></select><button id="enable">出力を有効化</button></div></section>`
+ }`;
   const $ = (s) => box.querySelector(s),
     buttons = [...$("#routes").querySelectorAll("button")],
     status = $("[role=status]"),
@@ -88,7 +93,7 @@ export function mount(root, entry, signal, runtime, author) {
         true,
       );
     }
-    $("#enable").textContent = "出力を有効化";
+    if (!demo) $("#enable").textContent = "出力を有効化";
   }
   function stop(reason = "停止中") {
     const old = session;
@@ -132,7 +137,7 @@ export function mount(root, entry, signal, runtime, author) {
       return;
     }
     // K can acknowledge detach asynchronously. Warnings must not replace USB state.
-    if (d.warning && d.warning !== "OK")
+    if (!demo && d.warning && d.warning !== "OK")
       $("#asset-warning").textContent = " ・ " + d.warning;
     if (!d.frame) return;
     for (let i = 0; i < 2048; i++) {
@@ -156,7 +161,14 @@ export function mount(root, entry, signal, runtime, author) {
       return show("解放待ち ・ 音声を開始できません");
     if (!window.AudioContext) return show("音声機能に未対応");
     show("準備中…");
-    const s = (session = { context: new AudioContext() });
+    let s;
+    try {
+      s = session = { context: new AudioContext() };
+    } catch {
+      return show(
+        "音声を開始できません。ブラウザーの音声設定を確認してください。",
+      );
+    }
     const current = () => live() && session === s;
     try {
       const c = s.context;
@@ -207,7 +219,7 @@ export function mount(root, entry, signal, runtime, author) {
         send({
           cv,
           grid,
-          source: $("#source").value,
+          source: demo ? "none" : $("#source").value,
           file,
         });
         for (const [slot, asset] of assets)
@@ -218,10 +230,17 @@ export function mount(root, entry, signal, runtime, author) {
       };
       worker.postMessage({ module, init: entry, rate: c.sampleRate });
     } catch (e) {
-      if (current()) stop(e.message);
+      if (current())
+        stop(
+          e.name === "NotAllowedError"
+            ? "音声の再生が許可されませんでした"
+            : e.message,
+        );
     }
   }
-  $("#start").onclick = () => task(start());
+  $("#start").onclick = (e) => {
+    if (!demo || e.isTrusted) task(start());
+  };
   $("#stop").onclick = () => stop();
   $("#panic").onclick = () => stop("パニック");
   $("#reset").onclick = () => {
@@ -359,6 +378,48 @@ export function mount(root, entry, signal, runtime, author) {
     send({ grid });
   };
 
+  function unbind() {
+    if (input) {
+      input.onmidimessage = null;
+      task(input.close(), true);
+      input = null;
+    }
+  }
+  function install() {
+    const retire = () => {
+      if (dead) return;
+      dead = true;
+      stop();
+      if (access) access.onstatechange = null;
+      unbind();
+      box.remove();
+    };
+    signal.addEventListener("abort", retire, { once: true });
+    root.replaceChildren(box);
+    return () => {
+      retire();
+      signal.removeEventListener("abort", retire);
+      return (disposePromise ??= (async () => {
+        while (pending.size) await Promise.all([...pending]);
+        if (releaseError) throw releaseError;
+      })());
+    };
+  }
+
+  if (demo) {
+    $("#theme").remove();
+    $("#title").textContent =
+      "SDKデモ ・ " +
+      entry.meta.title +
+      " " +
+      entry.version +
+      " ・ " +
+      entry.meta.license;
+    $("#hash").textContent = entry.digest;
+    $("#hint").textContent =
+      "音声開始 → ENGINE → 仮想ノート C4 または C のゲートを押してください。";
+    return install();
+  }
   function display() {
     $("#title").textContent =
       entry.meta.title + "  /  " + entry.id + "  " + entry.version;
@@ -486,13 +547,6 @@ export function mount(root, entry, signal, runtime, author) {
     navigator.requestMIDIAccess && isSecureContext
       ? "入力と出力を個別に選択"
       : "MIDI 非対応 ・ 仮想ノートをご利用ください";
-  function unbind() {
-    if (input) {
-      input.onmidimessage = null;
-      task(input.close(), true);
-      input = null;
-    }
-  }
   function ports() {
     if (!live()) return;
     if (input || output) {
@@ -577,22 +631,5 @@ export function mount(root, entry, signal, runtime, author) {
     send({ midi: true });
     $("#enable").textContent = "出力停止";
   };
-  const retire = () => {
-    if (dead) return;
-    dead = true;
-    stop();
-    if (access) access.onstatechange = null;
-    unbind();
-    box.remove();
-  };
-  signal.addEventListener("abort", retire, { once: true });
-  root.replaceChildren(box);
-  return () => {
-    retire();
-    signal.removeEventListener("abort", retire);
-    return (disposePromise ??= (async () => {
-      while (pending.size) await Promise.all([...pending]);
-      if (releaseError) throw releaseError;
-    })());
-  };
+  return install();
 }
