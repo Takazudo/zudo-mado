@@ -2,6 +2,12 @@
 
 LED modular instrument, software and community project. Initial development is tracked in [MADO-261230](https://github.com/Takazudo/zudo-mado/issues/1).
 
+## Branches and Web Preview
+
+Start new work from updated `develop` and open topic PRs into `develop`. Release with a reviewed `develop` → `main` PR. Agree each existing main PR migration with M and preserve history without force pushes. Verify compares PRs with the target SHA and pushes with the previous tip. For a first push with an all-zero previous tip, plan selects the first parent or, for a root commit, origin/main. All lanes use that same comparison commit.
+
+Web Preview requires successful W, S and L behavior checks plus `present`. Record this separately from `site-partial` and full 100-program acceptance.
+
 ## Develop against ZM1
 
 40HP, 64×32 RGB, 16 DC inputs, TRS A MIDI IN/OUT, OUT L/R, two endless push encoders and USB-PD. The bootstrap is a shared interface and validation kit. Firmware, product pages, registration and factory content arrive through their owner PRs.
@@ -27,11 +33,11 @@ node .build/layout.cjs
 arm-none-eabi-g++ -std=c++17 -mcpu=cortex-m7 -mthumb -ffreestanding -c tests/contracts/layout.cpp -o .build/layout.o
 ```
 
-Only packages/contract is an independent root workspace package. All other web, service, SDK and program directories reuse the root dependencies without extra package.json or lockfiles. Exclude manuals/ and hardware/ completely and use their owner's bootstrap there. For an addition request a reviewed F-only dependency PR including licenses, then refresh main. [License inventory](contracts/licenses.md).
+Only packages/contract is an independent root workspace package. All other web, service, SDK and program directories reuse the root dependencies without extra package.json or lockfiles. Exclude manuals/ and hardware/ completely and use their owner's bootstrap there. For an addition request a reviewed F-only dependency PR including licenses, then refresh develop. [License inventory](contracts/licenses.md).
 
 ## Checks and owners
 
-Use `node tools/check.mjs KEY` with [the manifest](tools/suites.json). Each first directory contains check.mjs. Missing checks fail. PR and main run present against all assembled paths and the base diff, including deletions. The matrix adds native-wasm for K and arm for O/E, using each real owner check for build and verification. Tests must run builds from clean inputs. Failed job logs remain in Actions. No deployment hooks.
+Use `node tools/check.mjs KEY` with [the manifest](tools/suites.json). Each first directory contains check.mjs. Missing checks fail. PRs targeting main or develop and pushes to either branch run present against all assembled paths and the base diff, including deletions. The matrix adds native-wasm for K and arm for O/E, using each real owner check for build and verification. Tests must run builds from clean inputs. Failed job logs remain in Actions. No deployment hooks.
 
 `node tools/check.mjs all` requires **all 26 writers** even during bootstrap. It will fail until they exist. `node tools/check.mjs site-partial` requires the I/D/L software scope including all packs and excludes only H, B, O, E and J. It is a partial gate only. No check here certifies hardware or enables a site.
 
