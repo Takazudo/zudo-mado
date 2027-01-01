@@ -193,3 +193,16 @@ jobs:
           path: ${{ runner.temp }}/w-incomplete.txt
           if-no-files-found: error
           retention-days: 7
+
+  web-preview:
+    needs: [plan, verify]
+    if: >-
+      github.repository == 'Takazudo/zudo-mado' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.after == github.sha &&
+      needs.plan.result == 'success' &&
+      needs.verify.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy-mado.yml

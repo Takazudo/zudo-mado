@@ -407,3 +407,52 @@ test("Verify shares a real comparison commit across both target branches", (t) =
   check("pull_request", zero, null);
   check("push", "a".repeat(40), null);
 });
+
+test("Web Preview requires the owned main push and all Verify lanes", () => {
+  const yaml = readFileSync(".github/workflows/verify.yml", "utf8");
+  const call = "./.github/workflows/deploy-mado.yml";
+  assert.equal(yaml.split(call).length, 2);
+  assert.doesNotMatch(
+    yaml,
+    /workflow_dispatch|pull_request_target|secrets:|secrets\./,
+  );
+  assert.match(yaml, /lane: \$\{\{ fromJSON\(needs.plan.outputs.jobs\) \}\}/);
+  const job = yaml.split("\n  web-preview:\n")[1].trimEnd();
+  const [header, body] = job.split("    if: >-\n");
+  assert.equal(header, "    needs: [plan, verify]\n");
+  const [condition, permissions] = body.split("\n    permissions:\n");
+  assert.equal(permissions, "      contents: read\n    uses: " + call);
+  const clauses = condition.trim().split(/\s+&&\s+/);
+  const push = {
+    "github.repository": "Takazudo/zudo-mado",
+    "github.event_name": "push",
+    "github.ref": "refs/heads/main",
+    "github.event.after": "current",
+    "github.sha": "current",
+    "needs.plan.result": "success",
+    "needs.verify.result": "success",
+  };
+  const allowed = (change) => {
+    const context = { ...push, ...change };
+    return clauses.every((clause) => {
+      const [, key, literal, ref] = clause.match(
+        /^([\w.]+) == (?:'([^']+)'|(github\.sha))$/,
+      );
+      return context[key] === (literal ?? context[ref]);
+    });
+  };
+  assert.ok(allowed({}));
+  for (const change of [
+    { "github.repository": "fork/zudo-mado" },
+    { "github.event_name": "pull_request" },
+    { "github.event_name": "workflow_dispatch" },
+    { "github.ref": "refs/heads/develop" },
+    { "github.ref": "refs/tags/main" },
+    { "github.event.after": "other" },
+    { "github.sha": "other" },
+  ])
+    assert.equal(allowed(change), false, JSON.stringify(change));
+  for (const job of ["plan", "verify"])
+    for (const result of ["failure", "cancelled", "skipped"])
+      assert.equal(allowed({ ["needs." + job + ".result"]: result }), false);
+});
