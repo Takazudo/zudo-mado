@@ -1,3 +1,4 @@
+import { demoHref } from "./preview";
 import { button, details, label, notice } from "../../packages/ui/index";
 
 export function stage(root: HTMLElement, signal: AbortSignal) {
@@ -8,7 +9,7 @@ export function stage(root: HTMLElement, signal: AbortSignal) {
  <small>MADO　/　LED MODULE</small>
  <h1>光を奏でる。</h1>
  <p class="notes">二つのつまみで、光の波を重ねてみよう。登録も実機もいりません。</p>
- <div class="row"><a class="primary" href="/studio">スタジオを開く</a><a href="/programs">作品を探す</a></div>
+ <div class="row"><a class="primary" href="${demoHref}">SDK 例を試奏する</a><a href="/programs">作品を探す</a></div>
  </div></div>
  <div class="deck stack"><div class="row spread"><h2>波紋</h2><span>サイト内の光の操作体験　/　実機プログラム未選択</span></div>
  <div class="panel row spread" data-density="compact"></div>

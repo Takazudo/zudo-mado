@@ -1,7 +1,8 @@
+import { studioAssets } from "../studio/assets.mjs";
 import { build } from "vite";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
-import { readFileSync, writeFileSync, lstatSync } from "node:fs";
+import { readFileSync, writeFileSync, lstatSync, readdirSync } from "node:fs";
 import { resolve, extname } from "node:path";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
@@ -133,6 +134,7 @@ export async function serve(dir, port = 0, pins = []) {
     approved.set(path, bytes);
   }
   const types = {
+    ".txt": "text/plain; charset=utf-8",
     ".js": "text/javascript",
     ".mjs": "text/javascript",
     ".wasm": "application/wasm",
@@ -166,14 +168,81 @@ export async function serve(dir, port = 0, pins = []) {
   );
   return server;
 }
+const studioPaths = [
+  "/core.wasm",
+  "/assets/studio-worker.mjs",
+  "/assets/studio-output.mjs",
+];
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+export function inventory(dir, pins) {
+  const expected = new Map(previews.get(resolve(dir)));
+  if (!expected.size || pins.length !== studioPaths.length)
+    throw Error("Incomplete site");
+  for (const path of studioPaths) {
+    const pin = pins.find((item) => item.path === path);
+    if (!pin || !lstatSync(dir + path).isFile())
+      throw Error("Missing Studio asset " + path);
+    const bytes = readFileSync(dir + path);
+    if (!bytes.length || sha256(bytes) !== pin.digest)
+      throw Error("Studio asset mismatch " + path);
+    expected.set(path, bytes);
+  }
+  const files = [];
+  for (const file of readdirSync(dir, { recursive: true })) {
+    const path = "/" + file;
+    const stat = lstatSync(dir + path);
+    if (file === "assets" && stat.isDirectory()) continue;
+    const bytes = expected.get(path);
+    if (
+      !stat.isFile() ||
+      !bytes ||
+      stat.size !== bytes.length ||
+      !bytes.equals(readFileSync(dir + path))
+    )
+      throw Error("Unexpected site output " + path);
+    files.push({ path, bytes: stat.size, digest: sha256(bytes) });
+  }
+  if (files.length !== expected.size) throw Error("Missing site output");
+  return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export async function product(dir) {
+  await bundle(dir);
+  const pins = await studioAssets(dir);
+  const licenses = [
+    "@fontsource-variable/jost",
+    "@fontsource-variable/noto-sans",
+    "@fontsource-variable/noto-sans-jp",
+    "@takazudo/zudo-icons",
+  ];
+  const notices = Buffer.from(
+    licenses
+      .map(
+        (pkg) =>
+          pkg + "\n" + readFileSync("node_modules/" + pkg + "/LICENSE", "utf8"),
+      )
+      .join("\n\n"),
+  );
+  writeFileSync(dir + "/NOTICE.txt", notices, { flag: "wx" });
+  previews.get(resolve(dir)).set("/NOTICE.txt", notices);
+  const files = inventory(dir, pins);
+  return { files, pins };
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const dir = resolve(".build/site");
-  await bundle(dir);
+  const { files, pins } = await product(dir);
+  writeFileSync(dir + "-inventory.json", JSON.stringify(files, null, 2) + "\n");
+  console.log(
+    "Studio runtime",
+    files.filter((file) => studioPaths.includes(file.path)),
+  );
   if (process.argv.includes("--serve")) {
-    await serve(dir, 4400);
+    await serve(dir, 4400, pins);
     console.log("http://127.0.0.1:4400");
   }
 }

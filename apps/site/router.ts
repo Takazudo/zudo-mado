@@ -1,3 +1,4 @@
+import { invitation } from "./preview";
 import type { Pages, Dispose } from "../../packages/contract/routes";
 import { route } from "../../packages/contract/routes.mjs";
 import { resolveLaunch, type Entry } from "./launch.ts";
@@ -51,6 +52,14 @@ export function router(
             : null;
         const page = key && pages[key];
         if (!page) {
+          if (target.pathname === "/programs") {
+            host.replaceChildren(root);
+            return invitation(
+              root,
+              "プログラム",
+              "収録作品は準備中です。スタジオでは SDK のサンプルを試せます。",
+            );
+          }
           const names: Partial<Record<keyof Pages, string>> = {
             studio: "スタジオ",
             device: "実機接続",

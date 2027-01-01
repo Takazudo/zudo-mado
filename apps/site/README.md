@@ -1,6 +1,28 @@
 # MADO のサイトとローカル入口
 
-ルートで固定版をインストールし、`node apps/site/build.mjs --serve` を実行します。出力先は `.build/site`、入口は http://127.0.0.1:4400/ です。ファイル直開きには対応しません。初回のオンライン読み込み後、対応ブラウザーでホームをインストールできます。静的シェルとビルド時に列挙したファイルだけを保存し、アカウント、API、認証情報、作品の応答を保存しません。新しいサービスワーカーは旧タブが終了した後に有効になり、旧版の専用キャッシュを削除します。
+ルートで下記のビルド環境を準備し、`node apps/site/build.mjs --serve` を実行します。出力先は `.build/site`、入口は http://127.0.0.1:4400/ です。ファイル直開きには対応しません。初回のオンライン読み込み後、対応ブラウザーでホームをインストールできます。静的シェルとビルド時に列挙したファイルだけを保存し、アカウント、API、認証情報、作品の応答を保存しません。新しいサービスワーカーは旧タブが終了した後に有効になり、旧版の専用キャッシュを削除します。
+
+## Web プレビューと配信対象
+
+ホームの「SDK 例を試奏する」から `/studio?demo=lantern` を開きます。音声開始 → ENGINE → 入力 C のゲートで試奏します。停止後は再び音声開始と出力の選択が必要です。試奏にはオンライン接続が必要です。`/studio` と `/programs` からも例を選択できます。
+
+この画面だけで SDK の `example()` をコンパイルし、`user/example/lantern`、1.0.0、1372 バイト、全体の SHA-256 を照合してから S の Page に渡します。選択した例の ID と版は S の検証用に独立した URL オブジェクトに渡します。履歴や共有 URL に作品データを入れません。id または v があるリンクは従来どおり W で解決し、デモには切り替えません。公開・所有・転送の権限は付与しません。
+
+L は Linux x86-64、Node 26.15.0、Corepack 0.37.0、pnpm 11.29.1 で次を実行します。
+
+```sh
+corepack pnpm install --frozen-lockfile
+bash tools/bootstrap.sh
+source tools/sdk-env.sh
+node apps/site/build.mjs
+```
+
+成功した同一ビルドの `.build/site/` だけを配信のルートにします。外側の `.build/site-inventory.json` は検証専用です。各 path の bytes と digest（SHA-256）を実ファイルと照合し、不足・追加・不一致があれば配信を止めます。失敗したビルドの残存ファイルは使いません。
+
+- シェルは `/index.html`、`/192.png`、`/512.png`、`/manifest.webmanifest`、`/assets/` 内の生成済み index JS・CSS と Jost、Noto Sans、Noto Sans JP の WOFF2 です。`/sw.js` はルートスコープで更新します。`/NOTICE.txt` に各フォントの OFL と Zudo Icons の MIT 表示を収録します。
+- S の追加物は `/core.wasm`（application/wasm）、`/assets/studio-worker.mjs` と `/assets/studio-output.mjs`（text/javascript）のみです。更新のある固定名ファイル、HTML と SW は no-store とし、音声関連の3件は SW に保存しません。ハッシュ付き静的資産だけを長期保存できます。
+- GET・HEAD の SPA 入口は `/`、`/studio`、`/programs`、`/programs/:id`（3 桁または user/owner/slug）、`/account`、`/device`、`/publish`。packages/contract/routes.mjs のパス照合に従い、末尾スラッシュ、API、存在しない資産や任意のパスに HTML を返しません。
+- SDK ツリー、テスト、作者サーバー、合成会員、ソースマップ、秘密情報、インベントリ自体は配信対象外です。
 
 ## 組み込み
 
@@ -10,7 +32,7 @@
 
 ## 比較と検証
 
-`node tools/check.mjs W` で型、Launch、合成会員、解放待ち、オフライン、製品ビルドと F の画面を検証します。design/README.md の手順で参照版を 4398 に起動した場合は `W_COMPARE=1 node tools/check.mjs W` で追加比較します。ローカルの別版 Chromium による診断には W_DIAGNOSTIC_BROWSER を指定できます。CI はこの指定を無視します。画面と計測値は test-results/site-rc に出力します。比較用画面や他プロジェクトの画像は配布しません。
+`node tools/check.mjs W` で型、Launch、合成会員、解放待ち、オフライン、製品ビルドと F の画面を検証します。design/README.md の手順で参照版を 4398 に起動した場合は `W_COMPARE=1 node tools/check.mjs W` で追加比較します。ローカルの別版 Chromium による診断には W_DIAGNOSTIC_BROWSER を指定できます。CI はこの指定を無視します。画面と計測値は test-results/site-rc、別版での診断は test-results/site-diagnostic に出力します。比較用画面や他プロジェクトの画像は配布しません。
 
 参照リビジョンは 32777a7549ee61333a80266d21dcbc0077e1e476 です。README、src/styles の ui-tokens.css、scopes.css、public.css、ui/index.ts、tests/consumers を参照し、F の design/tokens.css と design/fixture.mjs、fixture.css に合わせています。
 

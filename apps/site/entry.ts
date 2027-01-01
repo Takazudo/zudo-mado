@@ -1,2 +1,5 @@
 import { start } from "./main";
-start();
+import { studio } from "../studio/product";
+import { preview } from "./preview";
+
+start({ studio: preview(studio) });
