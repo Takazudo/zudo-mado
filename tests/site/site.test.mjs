@@ -13,7 +13,10 @@ import {
 import { bundle, serve } from "../../apps/site/build.mjs";
 import { fixture } from "../../design/serve.mjs";
 
-const output = "test-results/site-rc";
+const output =
+  !process.env.CI && process.env.W_DIAGNOSTIC_BROWSER
+    ? "test-results/site-diagnostic"
+    : "test-results/site-rc";
 // Exact names under test-results/site-rc. The reference host paths retain
 // their original trailing dash. Verify writes from this run, never stale files.
 const accountStates = [
@@ -555,7 +558,11 @@ async function matrix(browser, site, comparison, membership) {
           evidence.dialog.closed.fields.opener.selector,
         );
         await page.locator(".primary").click();
-        await page.getByText("このページは現在利用できません。").waitFor();
+        await page
+          .getByRole("button", { name: "SDKデモ・光のものさしを試す" })
+          .waitFor();
+        assert.equal(page.url(), new URL("/studio", site).href);
+        assert.equal(await page.locator("#start").count(), 0);
         await page.goBack();
         await page.locator("canvas").waitFor();
         for (const path of [
@@ -861,8 +868,8 @@ test("home survives missing, throwing or failing 2D canvas", async (t) => {
     await page.getByText("実機の操作", { exact: true }).tap();
     await page.locator("dialog[open]").waitFor();
     await page.keyboard.press("Escape");
-    await page.getByText("スタジオを開く").tap();
-    await page.getByText("このページは現在利用できません。").waitFor();
+    await page.getByText("SDK 例を試奏する").tap();
+    await page.getByRole("button", { name: "再試行" }).waitFor();
     assert.deepEqual(errors, []);
     await page.close();
   }
@@ -923,9 +930,15 @@ test("new build waits for the old tab, activates and restarts offline", async (t
       async () =>
         !(
           await Promise.all(
-            ["/account", "/api/v1/session", "/private"].map((path) =>
-              caches.match(path),
-            ),
+            [
+              "/account",
+              "/api/v1/session",
+              "/private",
+              "/core.wasm",
+              "/assets/studio-worker.mjs",
+              "/assets/studio-lantern.mado",
+              "/assets/studio-output.mjs",
+            ].map((path) => caches.match(path)),
           )
         ).some(Boolean),
     ),
