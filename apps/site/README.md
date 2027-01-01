@@ -17,7 +17,7 @@ source tools/sdk-env.sh
 node apps/site/build.mjs
 ```
 
-成功した同一ビルドの `.build/site/` だけを配信のルートにします。外側の `.build/site-inventory.json` は検証専用です。各 path の bytes と digest（SHA-256）を実ファイルと照合し、不足・追加・不一致があれば配信を止めます。失敗したビルドの残存ファイルは使いません。
+成功した同一ビルドの `.build/site/` だけを L に静的ファイルとして渡します。外側の `.build/site-inventory.json` は検証専用です。各 path の bytes と digest（SHA-256）を実ファイルと照合し、不足・追加・不一致があれば配信を止めます。失敗したビルドの残存ファイルは使いません。実際の配信パッケージには L がヘッダー、版情報とルート処理を加えます。[配備手順](../../ops/web-preview.md)を参照してください。
 
 - シェルは `/index.html`、`/192.png`、`/512.png`、`/manifest.webmanifest`、`/assets/` 内の生成済み index JS・CSS と Jost、Noto Sans、Noto Sans JP の WOFF2 です。`/sw.js` はルートスコープで更新します。`/NOTICE.txt` に各フォントの OFL と Zudo Icons の MIT 表示を収録します。
 - S の追加物は `/core.wasm`（application/wasm）、`/assets/studio-worker.mjs` と `/assets/studio-output.mjs`（text/javascript）、`/assets/studio-lantern.mado`（application/octet-stream）です。更新のある固定名ファイル、HTML と SW は no-store とし、この4件は SW に保存しません。ハッシュ付き静的資産だけを長期保存できます。
@@ -31,6 +31,8 @@ node apps/site/build.mjs
 - packages/ui の installQueue は表示と取り外し要求のみを扱います。所有者がキューを保持し、明示操作で転送してください。機器の許可取得は U が担当します。
 
 ## 比較と検証
+
+W の試奏テストは `product(dir)` で製品の entry.ts をそのままビルドし、L の `admit` で配信ファイルとキャッシュを検証します。ホームから試聴室に入り、デモ取得と WASM 読み込みの失敗後に再試行し、48 kHz の AudioWorklet 出力と左右メーター、停止後の解放、履歴移動を確認します。S の検査も製品入口で実行する場合は `STUDIO_W_ENTRY=1 node tools/check.mjs S` を使用します。
 
 `node tools/check.mjs W` で型、Launch、合成会員、解放待ち、オフライン、製品ビルドと F の画面を検証します。design/README.md の手順で参照版を 4398 に起動した場合は `W_COMPARE=1 node tools/check.mjs W` で追加比較します。ローカルの別版 Chromium による診断には W_DIAGNOSTIC_BROWSER を指定できます。CI はこの指定を無視します。画面と計測値は test-results/site-rc、別版での診断は test-results/site-diagnostic に出力します。比較用画面や他プロジェクトの画像は配布しません。
 

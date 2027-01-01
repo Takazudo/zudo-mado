@@ -11,12 +11,16 @@ import {
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { product, inventory, serve } from "../../apps/site/build.mjs";
+import { admit } from "../../deploy/static.mjs";
 
 test("production preview serves a closed inventory and recovers to real Studio playback", async (t) => {
   mkdirSync(".build", { recursive: true });
   const dir = mkdtempSync(resolve(".build/w-release-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const { files, pins } = await product(dir);
+  // Apply the release packager's full admission check to the actual W output.
+  assert.deepEqual(admit(dir, files), files);
+  console.log("W entry.ts release inventory admitted", files.length);
   const server = await serve(dir, 0, pins);
   t.after(() => server.close());
   const origin = "http://127.0.0.1:" + server.address().port;
@@ -36,6 +40,7 @@ test("production preview serves a closed inventory and recovers to real Studio p
     assert.equal(content.length, bytes);
     assert.equal(createHash("sha256").update(content).digest("hex"), digest);
     if (runtime.includes(path)) {
+      assert.equal(res.headers.get("cache-control"), "no-store");
       assert(!sw.includes(path));
       assert.equal(
         res.headers.get("content-type"),
@@ -80,6 +85,8 @@ test("production preview serves a closed inventory and recovers to real Studio p
     serviceWorkers: "block",
   });
   const requests = [];
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (r) => requests.push(new URL(r.url()).pathname));
   await page.addInitScript(() => {
     const Audio = window.AudioContext;
@@ -89,8 +96,26 @@ test("production preview serves a closed inventory and recovers to real Studio p
         window.lastAudio = this;
       }
     };
+    // Observe the real output alongside the normal destination connection.
+    const Worklet = window.AudioWorkletNode;
+    window.AudioWorkletNode = class extends Worklet {
+      constructor(context, ...options) {
+        super(context, ...options);
+        const analyser = context.createAnalyser();
+        this.connect(analyser);
+        const silent = context.createGain();
+        silent.gain.value = 0;
+        analyser.connect(silent).connect(context.destination);
+        const samples = new Float32Array(analyser.fftSize);
+        window.peak = () => {
+          analyser.getFloatTimeDomainData(samples);
+          return Math.max(...samples.map(Math.abs));
+        };
+      }
+    };
   });
   await page.goto(origin);
+  await page.getByText(/WEB PREVIEW/).waitFor();
   await page.tap(".stage .primary");
   const select = page.getByRole("button", {
     name: "SDKデモ・光のものさしを試す",
@@ -111,6 +136,11 @@ test("production preview serves a closed inventory and recovers to real Studio p
   assert(await select.evaluate((el) => document.activeElement === el));
   await select.tap();
   await page.waitForSelector("#start");
+  assert.match(
+    await page.textContent("#title"),
+    /光のものさし 1\.0\.0 .*CC0-1\.0/,
+  );
+  assert.equal(await page.evaluate(() => !!window.lastAudio), false);
   assert.equal(
     await page.locator("#hash").textContent(),
     "8e96e42332614f381f2edd9028767291d4f0201f3e394283414be3a129092093",
@@ -132,10 +162,21 @@ test("production preview serves a closed inventory and recovers to real Studio p
   await status.filter({ hasText: "再生中" }).waitFor();
   await page.tap("#routes button:last-of-type");
   await status.filter({ hasText: "ENGINE" }).waitFor();
-  await page.tap('[aria-label="C ゲート"]');
-  await page.tap('[aria-label="C 1"]');
-  await page.tap("#play");
-  await page.waitForFunction(() => document.querySelector("meter").value > 0);
+  await page.locator('[aria-label="C ゲート"]').focus();
+  await page.keyboard.down("Space");
+  const measured = await page.waitForFunction(() => {
+    const peak = window.peak();
+    const levels = [...document.querySelectorAll("meter")].map((m) => m.value);
+    const frame = document.querySelector("canvas").dataset.snapshot;
+    return (
+      peak > 0.0001 &&
+      levels.length === 2 &&
+      levels.every((n) => n > 0) &&
+      frame !== undefined && { peak, levels, frame }
+    );
+  });
+  console.log("W entry.ts Lantern 48000 Hz", await measured.jsonValue());
+  await page.keyboard.up("Space");
   mkdirSync("test-results/site-playback", { recursive: true });
   await page.screenshot({
     path: "test-results/site-playback/playing.png",
@@ -144,13 +185,13 @@ test("production preview serves a closed inventory and recovers to real Studio p
   await page.tap("#stop");
   await page.waitForFunction(() => window.lastAudio.state === "closed");
   await status.filter({ hasText: "停止中" }).waitFor();
-  assert.equal(
+  assert.deepEqual(
     await page
       .locator("meter")
-      .first()
-      .evaluate((m) => m.value),
-    0,
+      .evaluateAll((meters) => meters.map((m) => m.value)),
+    [0, 0],
   );
+  assert.match(await status.textContent(), /停止中.*THRU/);
   await page.goBack();
   await page.waitForSelector(".stage");
   await page.goForward();
@@ -162,4 +203,5 @@ test("production preview serves a closed inventory and recovers to real Studio p
   await page.waitForSelector("main [role=alert]");
   assert.equal(await page.locator("#start").count(), 0);
   assert(!requests.some((path) => path.startsWith("/api/")));
+  assert.deepEqual(errors, []);
 });
