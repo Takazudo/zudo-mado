@@ -21,7 +21,9 @@ test("production preview serves a closed inventory and recovers to real Studio p
   t.after(() => server.close());
   const origin = "http://127.0.0.1:" + server.address().port;
   const sw = readFileSync(dir + "/sw.js", "utf8");
+  const demo = "/assets/studio-lantern.mado";
   const runtime = [
+    demo,
     "/core.wasm",
     "/assets/studio-worker.mjs",
     "/assets/studio-output.mjs",
@@ -37,7 +39,11 @@ test("production preview serves a closed inventory and recovers to real Studio p
       assert(!sw.includes(path));
       assert.equal(
         res.headers.get("content-type"),
-        path.endsWith(".wasm") ? "application/wasm" : "text/javascript",
+        path === demo
+          ? "application/octet-stream"
+          : path.endsWith(".wasm")
+            ? "application/wasm"
+            : "text/javascript",
       );
       console.log(path, bytes, digest);
     }
@@ -86,13 +92,32 @@ test("production preview serves a closed inventory and recovers to real Studio p
   });
   await page.goto(origin);
   await page.tap(".stage .primary");
-  await page.waitForSelector("#start");
-  assert.equal(new URL(page.url()).pathname, "/studio");
-  assert(await page.getByText(/SDK 例「光のものさし」/).isVisible());
+  const select = page.getByRole("button", {
+    name: "SDKデモ・光のものさしを試す",
+  });
+  await select.waitFor();
+  assert.equal(page.url(), origin + "/studio");
+  assert.equal(await page.locator("#start").count(), 0);
   assert(
     !requests.some(
       (path) => runtime.includes(path) || path.startsWith("/api/"),
     ),
+  );
+  await page.route("**" + demo, (r) => r.fulfill({ status: 503, body: "" }), {
+    times: 1,
+  });
+  await select.tap();
+  await page.getByText(/デモを確認できませんでした/).waitFor();
+  assert(await select.evaluate((el) => document.activeElement === el));
+  await select.tap();
+  await page.waitForSelector("#start");
+  assert.equal(
+    await page.locator("#hash").textContent(),
+    "8e96e42332614f381f2edd9028767291d4f0201f3e394283414be3a129092093",
+  );
+  assert.deepEqual(
+    requests.filter((path) => runtime.includes(path)),
+    [demo, demo],
   );
   await page.route(
     "**/core.wasm",
@@ -129,9 +154,11 @@ test("production preview serves a closed inventory and recovers to real Studio p
   await page.goBack();
   await page.waitForSelector(".stage");
   await page.goForward();
+  await select.waitFor();
   await page.reload();
-  await status.filter({ hasText: "停止中" }).waitFor();
-  await page.goto(origin + "/studio?id=001&v=1.0.0&demo=lantern");
+  await select.waitFor();
+  assert.equal(await page.locator("#start").count(), 0);
+  await page.goto(origin + "/studio?id=001&v=1.0.0");
   await page.waitForSelector("main [role=alert]");
   assert.equal(await page.locator("#start").count(), 0);
   assert(!requests.some((path) => path.startsWith("/api/")));

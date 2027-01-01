@@ -87,6 +87,13 @@ export function router(
               ? await resolveLaunch(target, signal, catalog)
               : undefined;
           if (signal.aborted) return;
+          if (key === "studio") {
+            // Studio requires image allocation and pixel writes. Surface an
+            // unavailable renderer through the same recoverable route error.
+            const context = document.createElement("canvas").getContext("2d");
+            if (!context) throw Error("Canvas unavailable");
+            context.putImageData(context.createImageData(1, 1), 0, 0);
+          }
           host.replaceChildren(root, status);
           const cleanup = await page(root, target, launch, signal);
           if (typeof cleanup !== "function") {

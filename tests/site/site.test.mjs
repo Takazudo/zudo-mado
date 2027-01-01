@@ -558,11 +558,11 @@ async function matrix(browser, site, comparison, membership) {
           evidence.dialog.closed.fields.opener.selector,
         );
         await page.locator(".primary").click();
-        await page.locator(".studio #start").waitFor();
-        assert.equal(
-          await page.locator("#hash").textContent(),
-          "8e96e42332614f381f2edd9028767291d4f0201f3e394283414be3a129092093",
-        );
+        await page
+          .getByRole("button", { name: "SDKデモ・光のものさしを試す" })
+          .waitFor();
+        assert.equal(page.url(), new URL("/studio", site).href);
+        assert.equal(await page.locator("#start").count(), 0);
         await page.goBack();
         await page.locator("canvas").waitFor();
         for (const path of [
@@ -936,6 +936,7 @@ test("new build waits for the old tab, activates and restarts offline", async (t
               "/private",
               "/core.wasm",
               "/assets/studio-worker.mjs",
+              "/assets/studio-lantern.mado",
               "/assets/studio-output.mjs",
             ].map((path) => caches.match(path)),
           )

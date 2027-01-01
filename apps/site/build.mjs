@@ -168,7 +168,9 @@ export async function serve(dir, port = 0, pins = []) {
   );
   return server;
 }
+const demoPath = "/assets/studio-lantern.mado";
 const studioPaths = [
+  demoPath,
   "/core.wasm",
   "/assets/studio-worker.mjs",
   "/assets/studio-output.mjs",
@@ -186,6 +188,13 @@ export function inventory(dir, pins) {
     const bytes = readFileSync(dir + path);
     if (!bytes.length || sha256(bytes) !== pin.digest)
       throw Error("Studio asset mismatch " + path);
+    if (
+      path === demoPath &&
+      (bytes.length !== 1372 ||
+        pin.digest !==
+          "8e96e42332614f381f2edd9028767291d4f0201f3e394283414be3a129092093")
+    )
+      throw Error("SDK demo mismatch");
     expected.set(path, bytes);
   }
   const files = [];
@@ -217,12 +226,15 @@ export async function product(dir) {
     "@takazudo/zudo-icons",
   ];
   const notices = Buffer.from(
-    licenses
-      .map(
-        (pkg) =>
-          pkg + "\n" + readFileSync("node_modules/" + pkg + "/LICENSE", "utf8"),
-      )
-      .join("\n\n"),
+    "SDK demo: user/example/lantern 1.0.0 (CC0-1.0)\n\n" +
+      licenses
+        .map(
+          (pkg) =>
+            pkg +
+            "\n" +
+            readFileSync("node_modules/" + pkg + "/LICENSE", "utf8"),
+        )
+        .join("\n\n"),
   );
   writeFileSync(dir + "/NOTICE.txt", notices, { flag: "wx" });
   previews.get(resolve(dir)).set("/NOTICE.txt", notices);
