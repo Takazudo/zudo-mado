@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { checkAccountId } from "./account.mjs";
 
 export function checkRevision(env, checkout, main) {
   assert.equal(env.GITHUB_ACTIONS, "true");
@@ -22,10 +23,7 @@ export function checkRevision(env, checkout, main) {
 
 export function checkSettings(env) {
   // Never include credential values in assertion diagnostics.
-  assert(
-    /^[a-f0-9]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID ?? ""),
-    "site-production account ID missing or invalid",
-  );
+  checkAccountId(env.CLOUDFLARE_ACCOUNT_ID);
   assert(env.CLOUDFLARE_API_TOKEN?.trim(), "site-production token missing");
 }
 
