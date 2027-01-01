@@ -6,7 +6,7 @@ LED modular instrument, software and community project. Initial development is t
 
 Start new work from updated `develop` and open topic PRs into `develop`. Release with a reviewed `develop` → `main` PR. Agree each existing main PR migration with M and preserve history without force pushes. Verify compares PRs with the target SHA and pushes with the previous tip. For a first push with an all-zero previous tip, plan selects the first parent or, for a root commit, origin/main. All lanes use that same comparison commit.
 
-Web Preview requires successful W, S and L behavior checks plus `present`. Record this separately from `site-partial` and full 100-program acceptance.
+Web Preview requires successful W, S and L behavior checks plus `present`. Only a push to main in Takazudo/zudo-mado can call the [Web Preview workflow](ops/web-preview.md) after plan and every required Verify lane succeed. The caller passes no secrets. PR and develop checks do not publish. Confirm the integrated W/S artifact before release. Track Web Preview independently of `site-partial` and full 100-program acceptance.
 
 ## Develop against ZM1
 
@@ -37,9 +37,9 @@ Only packages/contract is an independent root workspace package. All other web, 
 
 ## Checks and owners
 
-Use `node tools/check.mjs KEY` with [the manifest](tools/suites.json). Each first directory contains check.mjs. Missing checks fail. PRs targeting main or develop and pushes to either branch run present against all assembled paths and the base diff, including deletions. The matrix adds native-wasm for K and arm for O/E, using each real owner check for build and verification. Tests must run builds from clean inputs. Failed job logs remain in Actions. No deployment hooks.
+Use `node tools/check.mjs KEY` with [the manifest](tools/suites.json). Each first directory contains check.mjs. Missing checks fail. PRs targeting main or develop and pushes to either branch run present against all assembled paths and the base diff, including deletions. The matrix adds native-wasm for K and arm for O/E, using each real owner check for build and verification. Tests must run builds from clean inputs. Failed job logs remain in Actions.
 
-`node tools/check.mjs all` requires **all 26 writers** even during bootstrap. It will fail until they exist. `node tools/check.mjs site-partial` requires the I/D/L software scope including all packs and excludes only H, B, O, E and J. It is a partial gate only. No check here certifies hardware or enables a site.
+`node tools/check.mjs all` requires **all 26 writers** even during bootstrap. It will fail until they exist. `node tools/check.mjs site-partial` requires the I/D/L software scope including all packs and excludes only H, B, O, E and J. It is a partial gate only. Neither gate certifies hardware or triggers publication.
 
 ### H I/O contract only
 
