@@ -1,0 +1,19 @@
+---
+title: "Zudo Mado の設計概要"
+description: "光と音を同じプログラムで扱う 40HP モジュール。"
+sidebar_position: 1
+---
+
+Zudo Mado は演奏者がパッチの変化を音と光で追えるようにする 40HP のモジュールです。例えば、入力 A の変化で音の高さと LED 上の点が一緒に動く作品を選び、エンコーダーで変化の幅を調整し、停止時には生成音を消す、という使い方を想定しています。
+
+## 設計目標
+
+- 64×32 RGB LED、DC 入力 A〜P の16系統、MIDI TRS A IN/OUT、ステレオ OUT L/R
+- 押し込み式の無限回転エンコーダー2個、USB-PD 給電
+- 最初の試作では同じ作品データを使って、ブラウザーと実機で音と画面の更新順序を比較します。
+
+## 現在の状態
+
+**実機未検証**。基板、回路、ファームウェアの採用版と試作機番号は未登録です。動作環境、取付奥行き、電源条件、製造数量、予算、修理方法も未定です。[設計要件](https://github.com/Takazudo/zudo-mado/issues/1) と [共有仕様](https://github.com/Takazudo/zudo-mado/blob/main/contracts/ZM1.md) を出発点とします。
+
+[操作ガイド](/docs/guide/) ・ [全体構成](/docs/architecture/) ・ [次の課題](/docs/project/next-actions/) ・ [作品サイト](https://zudo-mado.zudolab.dev/)

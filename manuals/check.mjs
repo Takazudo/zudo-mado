@@ -1,0 +1,1 @@
+import "./manuals.test.mjs";

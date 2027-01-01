@@ -1,0 +1,22 @@
+#VRML V2.0 utf8
+Transform { translation -84 -17 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -66 -17 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -48 -17 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -30 -17 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -12 -17 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation 6 -17 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation 24 -17 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation 42 -17 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -84 -33 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -66 -33 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -48 -33 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -30 -33 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -12 -33 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation 6 -33 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation 24 -33 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation 42 -33 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -84 -51 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -66 -51 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -35 -51 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation -17 -51 4 rotation 1 0 0 1.5708 children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Cylinder { radius 4 height 6 } } ] }
+Transform { translation 80 -51 4  children [ Shape { appearance Appearance { material Material { diffuseColor 0.78 0.81 0.82 } } geometry Box { size 14 6 5 } } ] }

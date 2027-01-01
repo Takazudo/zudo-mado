@@ -1,0 +1,9 @@
+---
+title: "SDK と作品形式"
+description: "ZM1 の入力と出力を読む。"
+sidebar_position: 1
+---
+
+[最小例](https://github.com/Takazudo/zudo-mado/blob/main/contracts/example.json) の nodes を先頭から追い、音声の out と画面の display を確認します。変更時は [スキーマ](https://github.com/Takazudo/zudo-mado/blob/main/contracts/graph.schema.json) と [演算子一覧](https://github.com/Takazudo/zudo-mado/blob/main/contracts/operators.json) でポートと値の範囲を確認します。
+
+作品の転送単位は program.mado です。版、サイズ、ダイジェストの一致を確認し、非対応の機能や形式なら転送を中止します。SDK の配布版は未登録です。[シミュレーター](/docs/simulator/)
