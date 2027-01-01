@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import {
   compile,
   createEngine,
+  decodeWav,
   errors,
   descriptor,
   inspect,
@@ -85,7 +86,7 @@ export function encode(trace) {
         const {
           type,
           channel = 0,
-          a = 0,
+          a = type === 1 || type === 2 ? cv[channel] : 0,
           b = 0,
           ordinal = count,
         } = events[event++];
@@ -120,6 +121,7 @@ export async function parity(
     dir = process.env.MADO_BUILD_DIR ?? ".build/zm1",
     factory = false,
     arm = false,
+    assets = [],
   } = {},
 ) {
   const bytes =
@@ -128,11 +130,44 @@ export async function parity(
   const wire = encode(trace),
     len = Buffer.alloc(4);
   len.writeUInt32LE(bytes.length);
+  // Optional PCM fixture for the host test runner only. Preserve the public
+  // 1136-byte mailbox and pass identical material to WASM before each step.
+  const attachments = new Map();
+  const chunks = [len, descriptor(graph.meta), bytes];
+  if (assets.length) {
+    if (arm) throw Error("ASSET");
+    for (const { at, slot, wav } of assets) {
+      integer(at, 0, trace.samples - 1);
+      integer(slot, 0, graph.meta.slots.length - 1);
+      if (at % 16 || attachments.has(at)) throw Error("TIME");
+      attachments.set(at, { slot, wav });
+    }
+    let total = 0;
+    for (let at = 0; at < trace.samples; at += 16) {
+      const header = Buffer.alloc(16);
+      const start = (at / 16) * 1136;
+      chunks.push(wire.subarray(start, start + 1136), header);
+      const item = attachments.get(at);
+      if (!item) continue;
+      header.writeUInt32LE(item.slot + 1);
+      if (item.wav === null) continue;
+      const { pcm, frames, rate, channels } = decodeWav(item.wav);
+      if ((total += pcm.length) > 8 * 192000 * 4) throw Error("SIZE");
+      header.writeUInt32LE(frames, 4);
+      header.writeUInt32LE(rate, 8);
+      header.writeUInt32LE(channels, 12);
+      chunks.push(pcm);
+    }
+  } else chunks.push(wire);
   const native = spawnSync(
     arm ? "python3" : dir + "/native",
-    arm ? ["tests/parity/arm.py", dir + "/m7.elf"] : [],
+    arm
+      ? ["tests/parity/arm.py", dir + "/m7.elf"]
+      : assets.length
+        ? ["--trace-assets"]
+        : [],
     {
-      input: Buffer.concat([len, descriptor(graph.meta), bytes, wire]),
+      input: Buffer.concat(chunks),
       maxBuffer: 64 * 1024 * 1024,
     },
   );
@@ -188,6 +223,8 @@ export async function parity(
     return a;
   }
   for (let step = 0; step < wire.length; step += 1136) {
+    const item = attachments.get((step / 1136) * 16);
+    if (item) engine.attach(item.slot, item.wav);
     engine.input.set(wire.subarray(step, step + 1136));
     assert.equal(engine.step(), 0);
     assert.ok(

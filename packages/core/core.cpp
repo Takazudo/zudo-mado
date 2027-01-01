@@ -291,7 +291,7 @@ static void trackGates(const zm1_slice &s, int k) {
     rt.edges[j] = int(rt.high[j]) - int(h);
   }
 }
-static bool inputs() {
+static bool inputs(int16_t *mv) {
   memset(rt.turn, 0, sizeof(rt.turn));
   memset(rt.push, 0, sizeof(rt.push));
   rt.received = 0;
@@ -336,6 +336,9 @@ static bool inputs() {
       }
     }
     if (e.type <= 2) {
+      // The event carries a calibrated observation at this sample only.
+      // The next ADC row resumes normal hysteresis from the explicit edge.
+      mv[e.channel] = e.a;
       rt.high[e.channel] = e.type == ZM_RISE;
       rt.edges[e.channel] = e.type == ZM_RISE ? 1 : -1;
     } else if (e.type == ZM_TURN)
@@ -365,7 +368,9 @@ Error audio(const zm1_slice &s, Block &b) {
     // A failed slice suppresses generation, but gate hysteresis must
     // observe every intervening sample before the next slice starts.
     trackGates(s, k);
-    if (result == OK && inputs()) {
+    int16_t mv[16];
+    memcpy(mv, s.mv[k], sizeof(mv));
+    if (result == OK && inputs(mv)) {
       for (auto &slot : rt.slots)
         if (slot.source.pcm) {
           if (slot.removing) {
@@ -380,7 +385,7 @@ Error audio(const zm1_slice &s, Block &b) {
         auto z = out(i);
         switch (n.op) {
         case op_cv:
-          z[0] = s.mv[k][int(n.v)];
+          z[0] = mv[int(n.v)];
           z[1] = rt.edges[int(n.v)];
           break;
         case op_stereo:
