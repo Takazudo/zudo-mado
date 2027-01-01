@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -14,7 +15,14 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import config from "../../deploy/cloudflare.config.ts";
 import { compile } from "../../sdk/index.mjs";
 import { example } from "../../sdk/example.mjs";
-import { admit, inventory, hash, demo } from "../../deploy/static.mjs";
+import { bundle } from "../../apps/site/build.mjs";
+import {
+  admit,
+  inventory,
+  hash,
+  demo,
+  checkShell,
+} from "../../deploy/static.mjs";
 import { stage, destination, output, dryRun } from "../../deploy/package.mjs";
 
 const origin = "https://zudo-mado.zudolab.dev";
@@ -42,6 +50,44 @@ function setup(t) {
   }
   return { dir, root: tmp + "/release" };
 }
+
+test("a failed W command cannot publish even if it leaves site output behind", (t) => {
+  const { dir } = setup(t);
+  const cwd = resolve(dir, "..");
+  mkdirSync(cwd + "/apps/site", { recursive: true });
+  writeFileSync(
+    cwd + "/apps/site/build.mjs",
+    `
+    import { mkdirSync, writeFileSync } from "node:fs";
+    mkdirSync(".build/site", {recursive:true});
+    writeFileSync(".build/site/index.html","incomplete");
+    process.exitCode=9;
+  `,
+  );
+  const run = () =>
+    spawnSync(process.execPath, [resolve("deploy/package.mjs")], {
+      cwd,
+      encoding: "utf8",
+    });
+  const first = run();
+  assert.equal(first.status, 1);
+  assert.match(first.stderr, /Command failed: .*apps\/site\/build.mjs/);
+  const retry = run();
+  assert.equal(retry.status, 1);
+  assert.match(retry.stderr, /clean build directory required/);
+  assert(!existsSync(cwd + "/.build/mado-release"));
+});
+
+test("W's generated shell version covers its deployed bytes and excludes Studio runtime", async (t) => {
+  const { dir } = setup(t);
+  await bundle(dir);
+  const paths = inventory(dir).map((f) => f.path);
+  checkShell(dir, paths);
+  const sw = readFileSync(dir + "/sw.js", "utf8");
+  assert.doesNotMatch(sw, /core\.wasm|studio-(worker|output|lantern)\./);
+  writeFileSync(dir + "/index.html", "changed");
+  assert.throws(() => checkShell(dir, paths), /stale/);
+});
 
 test("the allowed Studio example matches the SDK output", async () => {
   const bytes = await compile(example());

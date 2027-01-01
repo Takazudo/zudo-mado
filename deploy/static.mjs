@@ -117,6 +117,11 @@ export function admit(dir, list) {
   ])
     assert(exports.includes(fn), "missing " + fn);
 
+  checkShell(dir, names);
+  return files;
+}
+
+export function checkShell(dir, names) {
   // Reproduce W's shell key. Fixed-name Studio assets must never enter that cache.
   const urls = [
     ...shell,
@@ -130,8 +135,11 @@ export function admit(dir, list) {
   const sw = template
     .replace("__FILES__", JSON.stringify(urls))
     .replace("__VERSION__", JSON.stringify(key.digest("hex")));
-  assert.equal(read("/sw.js"), sw, "stale or unexpected service worker");
-  return files;
+  assert.equal(
+    readFileSync(dir + "/sw.js", "utf8"),
+    sw,
+    "stale or unexpected service worker",
+  );
 }
 
 export function headers() {
