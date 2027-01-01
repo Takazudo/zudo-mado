@@ -426,6 +426,7 @@ test("Web Preview requires the owned main push and all Verify lanes", () => {
   const push = {
     "github.repository": "Takazudo/zudo-mado",
     "github.event_name": "push",
+    "github.run_attempt": "1",
     "github.ref": "refs/heads/main",
     "github.event.after": "current",
     "github.sha": "current",
@@ -442,10 +443,12 @@ test("Web Preview requires the owned main push and all Verify lanes", () => {
     });
   };
   assert.ok(allowed({}));
+  assert.ok(allowed({ "github.event.after": "fix", "github.sha": "fix" }));
   for (const change of [
     { "github.repository": "fork/zudo-mado" },
     { "github.event_name": "pull_request" },
     { "github.event_name": "workflow_dispatch" },
+    { "github.run_attempt": "2" },
     { "github.ref": "refs/heads/develop" },
     { "github.ref": "refs/tags/main" },
     { "github.event.after": "other" },

@@ -199,6 +199,7 @@ jobs:
     if: >-
       github.repository == 'Takazudo/zudo-mado' &&
       github.event_name == 'push' &&
+      github.run_attempt == '1' &&
       github.ref == 'refs/heads/main' &&
       github.event.after == github.sha &&
       needs.plan.result == 'success' &&
