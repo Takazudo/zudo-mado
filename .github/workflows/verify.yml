@@ -207,3 +207,5 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/deploy-mado.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
