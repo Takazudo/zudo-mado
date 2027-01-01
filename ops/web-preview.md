@@ -10,8 +10,21 @@ M が main 反映前に次を確認します。
 
 - 対象アカウントの専用 Worker 名は `zudo-mado`。新規作成の場合は名前が空いていること、既存の場合は他の用途、別ドメイン、トラフィック分割、管理外の設定差分がないことを確認します。既存なら現在の Worker 版と正常な Git SHA を控えます。
 - 同じアカウントの有効なゾーンで対象ホストと DNS に競合がなく、HTTPS が利用できることを確認します。cf 1.1.0 は非対話時に競合した DNS や割当先を置き換え得るため、専用のホストと Worker を維持します。workers.dev、版 URL、カスタムドメインの preview は無効です。
-- `site-production` への配備元を main に限定します。対象アカウントの `CLOUDFLARE_ACCOUNT_ID` は環境変数または同名の環境シークレットで指定し、変数を優先します。`CLOUDFLARE_API_TOKEN` は環境シークレットです。対象アカウントでの Worker 作成・更新と対象ゾーンのカスタムドメイン設定に必要な権限に限定します。値はログや PR に記載しません。
+- GitHub の Settings → Environments → `site-production` で配備元を main に限定します。`CLOUDFLARE_ACCOUNT_ID` は Environment variables に対象の Account ID を小文字の16進数32文字で登録します。Zone ID、引用符、空白、改行は含めません。変数が空の場合だけ同名のシークレットを参照します。不正な変数をシークレットで補うことはできません。
+- `CLOUDFLARE_API_TOKEN` は Environment secrets に登録します。対象アカウントでの Worker 作成・更新と対象ゾーンのカスタムドメイン設定に必要な権限に限定します。値はログや PR に記載しません。
 - 通常の main 更新で cf deploy が版を発行します。新規 Worker も対象です。既存版の取得を成功条件にせず、追加のリソースは自動作成しません。dry-run では実アカウントの権限、DNS 競合、証明書の発行は確認できません。
+
+## アカウント設定の事前確認と初回配備の復旧
+
+M はマージ前に管理画面で対象アカウントとの一致を確認します。GitHub CLI で設定済みの変数の形式だけを検査する場合は、リポジトリのルートで次を実行できます。値を表示せず、本番と同じ判定を使います。シークレットの取得や Cloudflare への接続は行いません。
+
+```sh
+gh api repos/Takazudo/zudo-mado/environments/site-production/variables/CLOUDFLARE_ACCOUNT_ID | node deploy/account.mjs
+```
+
+1. production がアカウント ID の検査で停止したら run と main SHA を記録します。この時点では本番への書き込みは始まっていません。未設定なら登録先を、形式不正なら変数の内容を確認します。
+2. 設定の修正だけでは配備は始まりません。次の実質的な修正を通常の PR で develop に統合し、レビュー済みの develop → main PR で反映します。空コミット、旧 run や個別ジョブの再実行、手動配備は使いません。
+3. 新しい main push の初回実行で Verify、package、production の成功を確認し、下記の実サイト確認へ進みます。
 
 ## 資格情報なしでの検証
 

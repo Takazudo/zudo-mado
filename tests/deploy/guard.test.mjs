@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { checkRevision, checkSettings } from "../../deploy/guard.mjs";
@@ -55,6 +56,42 @@ test("fail closed for absent production settings", () => {
   }
 });
 
+test("account preflight and production reject malformed IDs without logging values", () => {
+  const name = "CLOUDFLARE_ACCOUNT_ID";
+  const id = "0123456789abcdef".repeat(2);
+  const run = (input) =>
+    spawnSync(process.execPath, ["deploy/account.mjs"], {
+      env: {},
+      encoding: "utf8",
+      input,
+    });
+  const ok = run(JSON.stringify({ name, value: id }));
+  assert.equal(ok.status, 0);
+  assert.equal(ok.stdout + ok.stderr, "site-production account ID format OK\n");
+  for (const value of [
+    "",
+    id.slice(1),
+    id.toUpperCase(),
+    id + "\n",
+    " " + id,
+  ]) {
+    const result = run(JSON.stringify({ name, value }));
+    assert.equal(result.status, 1);
+    const reason = value ? /32 lowercase hex/ : /missing/;
+    assert.match(result.stderr, reason);
+    assert.throws(
+      () => checkSettings({ [name]: value, CLOUDFLARE_API_TOKEN: "test" }),
+      reason,
+    );
+    if (value) assert(!(result.stdout + result.stderr).includes(value.trim()));
+  }
+  for (const input of [id, JSON.stringify({ name: "OTHER", value: id })]) {
+    const result = run(input);
+    assert.equal(result.status, 1);
+    assert(!(result.stdout + result.stderr).includes(id));
+  }
+});
+
 test("workflow isolates credentials and deploys only a successful package by ID and digest", () => {
   const yaml = readFileSync(".github/workflows/deploy-mado.yml", "utf8");
   assert.match(
@@ -91,4 +128,9 @@ test("workflow isolates credentials and deploys only a successful package by ID 
     /CLOUDFLARE_|secrets\./,
   );
   assert.doesNotMatch(release, /package\.mjs|tools\/bootstrap/);
+  assert(
+    release.includes(
+      "CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}",
+    ),
+  );
 });
