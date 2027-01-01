@@ -6,7 +6,7 @@ LED modular instrument, software and community project. Initial development is t
 
 Start new work from updated `develop` and open topic PRs into `develop`. Release with a reviewed `develop` → `main` PR. Agree each existing main PR migration with M and preserve history without force pushes. Verify compares PRs with the target SHA and pushes with the previous tip. For a first push with an all-zero previous tip, plan selects the first parent or, for a root commit, origin/main. All lanes use that same comparison commit.
 
-Web Preview requires successful W, S and L behavior checks plus `present`. Only a push to main in Takazudo/zudo-mado can call the [Web Preview workflow](ops/web-preview.md) after plan and every required Verify lane succeed. The caller passes no secrets. PR and develop checks do not publish. Confirm the integrated W/S artifact before release. Track Web Preview independently of `site-partial` and full 100-program acceptance.
+Web Preview requires successful W, S and L behavior checks plus `present`. Only a push to main in Takazudo/zudo-mado can call the [Web Preview workflow](ops/web-preview.md) after plan and every required Verify lane succeed. The caller passes only `CLOUDFLARE_API_TOKEN` by name. Only the publish step in `site-production` uses it. PR and develop checks do not publish. Confirm the integrated W/S artifact before release. Track Web Preview independently of `site-partial` and full 100-program acceptance.
 
 ## Develop against ZM1
 

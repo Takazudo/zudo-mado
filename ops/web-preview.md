@@ -4,13 +4,15 @@
 
 ## main への接続
 
-F が Verify の全レーン成功後にのみ、所有リポジトリの main push から `./.github/workflows/deploy-mado.yml` を呼びます。入力と secrets の引き継ぎは不要です。PR、develop、手動実行は配備しません。production は環境 `site-production` と同一の concurrency group で直列化し、実行直前の main が異なる場合は停止します。
+Verify の全レーン成功後にのみ、所有リポジトリの main push の初回実行で `web-preview` が `./.github/workflows/deploy-mado.yml` を呼びます。PR、develop、手動実行は配備しません。production は環境 `site-production` と同一の concurrency group で直列化し、実行直前の main が異なる場合は停止します。
+
+[GitHub の再利用可能なワークフロー](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow) では環境シークレットにも呼び出し元の指定が必要です。`web-preview` は `CLOUDFLARE_API_TOKEN` だけを名前で渡します。`workflow_call` の `required: true` は指定の有無を検査します。値が空の場合は production の配備ステップで `deploy/guard.mjs` が書き込み前に停止します。
 
 M が main 反映前に次を確認します。
 
 - 対象アカウントの専用 Worker 名は `zudo-mado`。新規作成の場合は名前が空いていること、既存の場合は他の用途、別ドメイン、トラフィック分割、管理外の設定差分がないことを確認します。既存なら現在の Worker 版と正常な Git SHA を控えます。
 - 同じアカウントの有効なゾーンで対象ホストと DNS に競合がなく、HTTPS が利用できることを確認します。cf 1.1.0 は非対話時に競合した DNS や割当先を置き換え得るため、専用のホストと Worker を維持します。workers.dev、版 URL、カスタムドメインの preview は無効です。
-- GitHub の Settings → Environments → `site-production` で配備元を main に限定します。`CLOUDFLARE_ACCOUNT_ID` は Environment variables に対象の Account ID を小文字の16進数32文字で登録します。Zone ID、引用符、空白、改行は含めません。変数が空の場合だけ同名のシークレットを参照します。不正な変数をシークレットで補うことはできません。
+- GitHub の Settings → Environments → `site-production` で配備元を main に限定します。`CLOUDFLARE_ACCOUNT_ID` は Environment variables に対象の Account ID を小文字の16進数32文字で登録します。Zone ID、引用符、空白、改行は含めません。同名のシークレットは使用しません。
 - `CLOUDFLARE_API_TOKEN` は Environment secrets に登録します。対象アカウントでの Worker 作成・更新と対象ゾーンのカスタムドメイン設定に必要な権限に限定します。値はログや PR に記載しません。
 - 通常の main 更新で cf deploy が版を発行します。新規 Worker も対象です。既存版の取得を成功条件にせず、追加のリソースは自動作成しません。dry-run では実アカウントの権限、DNS 競合、証明書の発行は確認できません。
 
