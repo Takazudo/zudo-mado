@@ -16,8 +16,17 @@ S の検証はルートから node tools/check.mjs S を実行します。固定
 
 ## 製品用の接続点
 
-W の entry.ts から apps/studio/product.ts の studio を start の features に渡します。W が URL・公開状態・固定カタログと画面の世代を管理し、S は受け取った Launch の独立コピーを K で検証します。選択がない場合は作品一覧へ案内します。版・ID・ファイル全体の SHA-256 が異なると W の再試行画面に戻ります。音声はユーザー操作で開始します。離脱時は W が signal を中断してから disposer の完了を待ちます。
+W の entry.ts から apps/studio/product.ts の studio を start の features に渡します。W が URL・公開状態・固定カタログと画面の世代を管理し、S は受け取った Launch の独立コピーを K で検証します。版・ID・ファイル全体の SHA-256 が異なると W の再試行画面に戻ります。離脱時は W が signal を中断してから disposer の完了を待ちます。
 
-静的ファイルは W の bundle(dir) の後、apps/studio/assets.mjs の studioAssets(dir) で生成し、返された {path,digest} の一覧を照合して W の serve(dir,port,pins) に渡します。ビルドごとに固定環境で K をコンパイルします。公開対象は /core.wasm、/assets/studio-worker.mjs、/assets/studio-output.mjs の 3 件です。画面と CSS は W 本体に含まれます。作者用サーバー、サービスワーカー、作品例は含めません。
+作品未選択の /studio では「SDKデモ・光のものさしを試す」を選び、音声開始 → ENGINE → 仮想ノート C4 または C のゲートで試聴できます。停止後は音声開始と ENGINE を選び直します。再読み込みすると未選択に戻ります。デモの取得先は固定です。クエリやフラグメント付き URL、公開 API、工場カタログ、作者用ファイルはデモ選択に使いません。デモにはファイル読込、USB、外部 MIDI の操作はありません。
 
-W の現在のプレビューでは上記 3 件はオフライン保存対象外です。匿名のオフライン再生には W のキャッシュ対応と承認済みの 001〜010 の原本・固定情報が別途必要です。011〜100 は K・F の合意まで再生権限を追加しません。S の検査では W のビルドに試験時だけ studio を接続し、合成の公開応答を使います。配信設定や工場作品は変更しません。
+静的ファイルは W の bundle(dir) の後、apps/studio/assets.mjs の studioAssets(dir) で生成し、返された {path,digest} の一覧を照合して W の serve(dir,port,pins) に渡します。ビルドごとに固定環境で K をコンパイルします。画面と CSS は W 本体に含まれます。追加の配信対象は次の 4 件です。
+
+- /core.wasm
+- /assets/studio-worker.mjs
+- /assets/studio-output.mjs
+- /assets/studio-lantern.mado （application/octet-stream）
+
+最後の 1 件は sdk/example.mjs から K で生成した user/example/lantern 1.0.0「光のものさし」です。CC0-1.0、1,372 バイト、全体 SHA-256 は `8e96e42332614f381f2edd9028767291d4f0201f3e394283414be3a129092093` です。生成時と選択時の両方で照合します。作者用サーバー、作者モジュール、テストデータは含めません。工場作品の再生権限は変更しません。
+
+`node tools/check.mjs S` は W のビルドに試験時だけ studio を接続します。通常の Launch の試験だけで別の合成作品の公開応答を使います。W が製品入口を接続した後は `STUDIO_W_ENTRY=1 node tools/check.mjs S` で entry.ts の置換を外し、W の配信ヘルパーに 4 件を渡して再検査します。画像と計測結果はそれぞれ test-results/studio/screens/ と test-results/studio/w-entry/ に分けます。製品の配信設定やオフライン保存は W の担当です。
